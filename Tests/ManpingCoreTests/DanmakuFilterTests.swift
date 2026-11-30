@@ -100,13 +100,13 @@ final class DanmakuFilterTests: XCTestCase {
     let comments = try DanmakuParser.parse(Data(
       "<i><d p=\"1,1,25,16777215,0,0,abcdef12,1,9\">普通内容</d><d p=\"1,1,25,16777215,0,0,99999999,2,9\">普通内容</d></i>".utf8))
     XCTAssertEqual(comments.map(\.userHash), ["abcdef12", "99999999"])
-    var filter = DanmakuFilter(); filter.account = shield
+    var filter = DanmakuFilter(source: .account); filter.account = shield
     let matcher = filter.compiled()
     XCTAssertFalse(matcher.allows(comments[0]), "blocked user")
     XCTAssertTrue(matcher.allows(comments[1]))
     XCTAssertFalse(matcher.allows(DanmakuComment(time: 1, text: "前方剧透")))
     XCTAssertFalse(matcher.allows(DanmakuComment(time: 1, text: "哈哈哈")))
-    filter.account?.enabled = false
-    XCTAssertTrue(filter.compiled().allows(comments[0]), "off: account rules ignored")
+    filter.source = .builtin
+    XCTAssertTrue(filter.compiled().allows(comments[0]), "built-in source: account rules ignored")
   }
 }

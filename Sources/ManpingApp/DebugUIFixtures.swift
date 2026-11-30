@@ -197,7 +197,11 @@ actor DebugUITransport: AuthTransport {
       return response(url, body: Data("<i></i>".utf8))
     case "/x/dm/filter/user":
       data = ["rule": [["id": 1, "type": 0, "filter": "剧透"], ["id": 2, "type": 0, "filter": "前方高能"],
-        ["id": 3, "type": 1, "filter": "^哈{3,}$"], ["id": 4, "type": 2, "filter": "abcdef12"]], "limit": 5000]
+        ["id": 3, "type": 1, "filter": "^哈{3,}$"], ["id": 4, "type": 2, "filter": "abcdef12"],
+        // Entries this build cannot apply, so the 未采用 section and the unsupported-type note
+        // both have something to show in the debug build.
+        ["id": 5, "type": 1, "filter": "a(b"], ["id": 6, "type": 1, "filter": "^(a+)+$"],
+        ["id": 7, "type": 9, "filter": "future"]], "limit": 5000]
     default:
       if url.path == "/x/space/wbi/arc/search", ProcessInfo.processInfo.arguments.contains("--ui-space-fallback") {
         return response(url, body: Data(#"{"code":-352,"data":{}}"#.utf8))

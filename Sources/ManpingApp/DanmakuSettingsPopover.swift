@@ -17,7 +17,6 @@ struct DanmakuSettingsPopover: View {
   var openPowerSettings: (() -> Void)? = nil
   @Environment(\.colorScheme) private var scheme
   @ObservedObject private var power = PowerState.shared
-  @ObservedObject private var accountShield = DanmakuShieldSync.shared
   @ObservedObject private var store = DanmakuFilterStore.shared
   @State private var fontSize: Double = 24
   @State private var opacity: Double = 1
@@ -26,8 +25,6 @@ struct DanmakuSettingsPopover: View {
   /// The sliders the viewer moved since the panel opened.
   @State private var edits = MacSettingsEdits()
   @State private var page = ProcessInfo.processInfo.arguments.contains("--ui-danmaku-shield") ? Page.shield : Page.appearance
-  @State private var draftRule = ""
-  @State private var ruleError: String?
   enum Page: Hashable { case appearance, shield }
 
   /// Named speeds shown as tick labels under the speed slider (seconds a scrolling comment
@@ -56,7 +53,7 @@ struct DanmakuSettingsPopover: View {
       }
       switch page {
       case .appearance: appearance
-      case .shield: shield
+      case .shield: DanmakuShieldEditor(style: .popover)
       }
       if let openMore {
         Hairline()
@@ -136,115 +133,6 @@ struct DanmakuSettingsPopover: View {
     let value = String(format: "%.1f×", speed)
     guard let mark = speedMarks.first(where: { abs(baseDuration / $0.seconds - speed) < 0.02 }) else { return value }
     return "\(mark.title) · \(value)"
-  }
-
-  private var shield: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      VStack(alignment: .leading, spacing: 6) {
-        Text("隐藏类型").font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-        HStack(spacing: 6) {
-          typeChip("滚动", .scrolling)
-          typeChip("顶部", .top)
-          typeChip("底部", .bottom)
-          typeChip("彩色", .colored)
-        }
-      }
-      VStack(alignment: .leading, spacing: 4) {
-        HStack {
-          Text("智能屏蔽等级").foregroundStyle(Theme.secondaryText(scheme))
-          Spacer()
-          Text(store.filter.level == 0 ? "关" : "\(store.filter.level)").monospacedDigit().foregroundStyle(Theme.text(scheme))
-        }.font(Theme.Font.caption)
-        Slider(value: Binding(get: { Double(store.filter.level) }, set: { store.apply(.level(Int($0.rounded()))) }),
-          in: 0...10, step: 1)
-          .controlSize(.small).tint(Theme.accent).accessibilityLabel("智能屏蔽等级")
-        Text("等级越高，隐藏的低质量弹幕越多；直播弹幕不带等级，不受影响。")
-          .font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme)).fixedSize(horizontal: false, vertical: true)
-      }
-      accountSection
-      VStack(alignment: .leading, spacing: 6) {
-        Text("屏蔽词（\(store.filter.rules.count)）").font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-        HStack(spacing: 6) {
-          TextField("关键词，或 /正则/", text: $draftRule, prompt: Text("关键词，或 /正则/")).labelsHidden()
-            .textFieldStyle(AppTextFieldStyle(height: Theme.compactControlHeight))
-            .onSubmit(addRule)
-          Button("添加", action: addRule).buttonStyle(.bordered).controlSize(.small)
-            .disabled(draftRule.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
-        if let ruleError { InlineErrorText(message: ruleError) }
-        if !store.filter.rules.isEmpty {
-          ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-              ForEach(store.filter.rules, id: \.self) { rule in
-                HStack(spacing: 6) {
-                  Text(rule).font(Theme.Font.caption.monospaced()).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(Theme.text(scheme))
-                  Spacer(minLength: 0)
-                  Button { store.apply(.removeRule(rule)) } label: {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
-                  }.buttonStyle(.borderless).foregroundStyle(Theme.tertiaryText(scheme)).help("移除「\(rule)」")
-                }.padding(.horizontal, 8).frame(height: 22)
-              }
-            }
-          }
-          // A ScrollView has no ideal height inside a popover; size it to its rows (up to six).
-          .frame(height: min(132, CGFloat(store.filter.rules.count) * 22 + 4))
-            .background(Theme.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-        }
-      }
-    }
-  }
-
-  /// The account's shield list from Bilibili (read-only here).
-  @ViewBuilder private var accountSection: some View {
-    if accountShield.signedIn {
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 6) {
-          Toggle("使用账号屏蔽词", isOn: Binding(get: { accountShield.shield?.enabled ?? true },
-            set: { accountShield.setEnabled($0) }))
-            .toggleStyle(.switch).controlSize(.small).tint(Theme.accent).disabled(accountShield.shield == nil)
-          Spacer()
-          if accountShield.syncing { ProgressView().controlSize(.small) }
-          else {
-            Button("同步") { accountShield.sync() }.buttonStyle(.borderless).font(Theme.Font.caption)
-              .help("从哔哩哔哩账号重新读取屏蔽词")
-          }
-        }.font(Theme.Font.caption)
-        Text(accountSummary).font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme))
-          .fixedSize(horizontal: false, vertical: true)
-        if let message = accountShield.message {
-          Text(message).font(Theme.Font.caption2).foregroundStyle(Theme.secondaryText(scheme))
-        }
-      }
-    }
-  }
-  private var accountSummary: String {
-    guard let shield = accountShield.shield else { return "尚未同步。规则在哔哩哔哩网页或手机 App 中管理。" }
-    let time = shield.syncedAt.formatted(date: .omitted, time: .shortened)
-    return "关键词 \(shield.keywords.count) · 正则 \(shield.patterns.count) · 用户 \(shield.users.count)，\(time) 同步；在哔哩哔哩中管理。"
-  }
-
-  private func typeChip(_ title: String, _ type: DanmakuFilterEdit.CommentType) -> some View {
-    let on = store.filter.hides(type)
-    return Button { store.apply(.hide(type, !on)) } label: {
-      Text(title).font(Theme.Font.caption).fontWeight(on ? .semibold : .regular)
-        .foregroundStyle(on ? Theme.accentText(scheme) : Theme.secondaryText(scheme))
-        .padding(.horizontal, 10).frame(height: 24)
-        .background(on ? Theme.accent.opacity(0.18) : Theme.fill(scheme), in: Capsule())
-    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : []).help(on ? "显示\(title)弹幕" : "隐藏\(title)弹幕")
-  }
-
-  private func addRule() {
-    switch DanmakuFilter.validate(draftRule) {
-    case .success(let rule):
-      guard !store.filter.rules.contains(rule) else { draftRule = ""; return }
-      guard store.filter.rules.count < DanmakuFilter.maximumRules else { ruleError = "最多 \(DanmakuFilter.maximumRules) 条。"; return }
-      store.apply(.addRule(rule)); draftRule = ""; ruleError = nil
-    case .failure(.empty): break
-    case .failure(.tooLong): ruleError = "单条不超过 \(DanmakuFilter.maximumRuleLength) 个字符。"
-    case .failure(.invalidRegex): ruleError = "正则表达式无效，请检查括号与转义。"
-    case .failure(.tooComplex): ruleError = "这个正则可能非常慢（嵌套重复），请改写得更具体一些。"
-    }
   }
 
   private func sliderRow(_ title: String, value: String, binding: Binding<Double>, range: ClosedRange<Double>,

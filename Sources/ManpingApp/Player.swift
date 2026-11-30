@@ -254,8 +254,9 @@ enum MpvParkingBudget {
     let value = PerformanceEnvironment.defaults.double(forKey: danmakuAreaKey)
     return danmakuAreas.contains(value) ? value : 1
   }
-  /// The user's own rules plus the account's synced shield list. The user's rules have one
-  /// source, `DanmakuFilterStore`, shared by every player and both editors.
+  /// The user's built-in rules plus the account's synced shield list. Both are attached here and
+  /// `DanmakuFilter.source` decides which one applies, so every player goes through one seam and
+  /// the two lists can never be silently merged.
   var effectiveDanmakuFilter: DanmakuFilter {
     var filter = DanmakuFilterStore.shared.filter
     filter.account = DanmakuShieldSync.shared.shield

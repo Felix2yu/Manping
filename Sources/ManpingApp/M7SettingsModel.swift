@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
   @Published private(set) var clearing = false
   @Published private(set) var status: String?
   let capabilities: Set<MacSettingKey>
+  /// Fired after a local edit was committed; sync uses it to schedule a publish.
+  var didCommit: (() -> Void)?
   private let defaults: any PreferencesStore
   private let apply: (MacSettings) -> Void
   private let clearImages: (() async throws -> Void)?
@@ -34,8 +36,17 @@ import UniformTypeIdentifiers
       status = "此项不可用，或输入值无效。"; return
     }
     values = merged; apply(merged); status = nil
+    didCommit?()
   }
   func reload() { values = MacSettings.load(from: defaults) }
+
+  /// Applies settings that arrived from another device: one render pass and no status line, and
+  /// deliberately no `didCommit`, so the change is not published straight back.
+  func applyExternal(_ merged: MacSettings) {
+    guard merged != values else { return }
+    values = merged
+    apply(merged)
+  }
   func exportSettings() {
     do {
       let data = try MacSettingsBackup(settings: MacSettings.load(from: defaults)).encodedData()

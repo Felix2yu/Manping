@@ -29,6 +29,8 @@ enum SettingsPage: Equatable {
   case playerBar
   /// 首页推荐的一级/二级分区与 UP 主过滤规则。
   case recommendationFilters
+  /// 目录式 iCloud 同步，位于通用分组。
+  case sync
   /// 非敏感偏好的版本化 JSON 备份，位于高级分组。
   case settingsBackup
   /// 致谢, below the categories.
@@ -38,6 +40,7 @@ enum SettingsPage: Equatable {
     switch self {
     case .playerBar: .interface
     case .recommendationFilters: .general
+    case .sync: .general
     case .settingsBackup: .advanced
     case .acknowledgements: nil
     }
@@ -161,6 +164,14 @@ private struct SettingsLayout: View {
                   Spacer(minLength: 0)
                 }.padding(.horizontal, 10).padding(.leading, 22).frame(height: 30).contentShape(Rectangle())
               }.buttonStyle(SidebarRowStyle(selected: selection.page == .recommendationFilters))
+              Button { selection.select(.sync) } label: {
+                HStack(spacing: 10) {
+                  Image(systemName: "icloud").font(.system(size: 13)).frame(width: 20)
+                  Text("iCloud 同步").font(Theme.Font.body)
+                  Spacer(minLength: 0)
+                }.padding(.horizontal, 10).padding(.leading, 22).frame(height: 30).contentShape(Rectangle())
+              }.buttonStyle(SidebarRowStyle(selected: selection.page == .sync))
+                .demoAnchor("settings.同步")
             }
             if group == .advanced {
               Button { selection.select(.settingsBackup) } label: {
@@ -194,20 +205,29 @@ private struct SettingsLayout: View {
       VStack(alignment: .leading, spacing: 0) {
         Text(title)
           .font(Theme.Font.title).foregroundStyle(Theme.text(scheme))
-          .padding(.horizontal, 28).frame(height: 52, alignment: .bottom).padding(.bottom, 4)
-        switch selection.page {
-        case .acknowledgements:
-          AcknowledgementsPage()
-        case .playerBar:
-          PlayerBarCustomizer(settings: settings)
-        case .recommendationFilters:
-          RecommendationFilterSettingsView(model: model)
-        case .settingsBackup:
-          SettingsBackupPage(settings: settings)
-        case nil:
-          SettingsCategoryView(model: model, settings: settings, group: selection.group)
-            .id(selection.group)
+          .padding(.horizontal, 28).frame(maxWidth: .infinity, alignment: .leading)
+          .frame(height: 52, alignment: .bottom).padding(.bottom, 4)
+        Group {
+          switch selection.page {
+          case .acknowledgements:
+            AcknowledgementsPage()
+          case .playerBar:
+            PlayerBarCustomizer(settings: settings)
+          case .recommendationFilters:
+            RecommendationFilterSettingsView(model: model)
+          case .sync:
+            SyncSettingsPage()
+          case .settingsBackup:
+            SettingsBackupPage(settings: settings)
+          case nil:
+            SettingsCategoryView(model: model, settings: settings, group: selection.group)
+              .id(selection.group)
+          }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // The window ignores the top safe area, so a grouped form's scrolled content can paint
+        // above its own frame and slide over the page title. Clip it to the space below instead.
+        .clipped()
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
         // 反馈条贴在分类标题这一行的空白处，不压住下面的分组标题与说明。
         .overlay(alignment: .top) { FeedbackToastHost() }
@@ -220,6 +240,7 @@ private struct SettingsLayout: View {
     case .acknowledgements: "致谢"
     case .playerBar: "播放控制条"
     case .recommendationFilters: "推荐过滤"
+    case .sync: "iCloud 同步"
     case .settingsBackup: "设置备份"
     case nil: selection.group.rawValue
     }
@@ -560,79 +581,14 @@ private struct DanmakuAreaRow: View {
   }
 }
 
-/// 弹幕 › 屏蔽: the user's shield (`DanmakuFilterStore`, the same source the player's danmaku
-/// panel edits), plus the account's synced shield list.
+/// 弹幕 › 屏蔽: the shared `DanmakuShieldEditor`, so the settings window and the player's
+/// danmaku panel show the same list, the same source choice and the same wording.
 private struct DanmakuShieldSection: View {
-  @ObservedObject private var store = DanmakuFilterStore.shared
-  @ObservedObject private var accountShield = DanmakuShieldSync.shared
-  @State private var draftRule = ""
-  @State private var ruleError: String?
-
   var body: some View {
     Section {
-      typeToggle("隐藏滚动弹幕", .scrolling)
-      typeToggle("隐藏顶部弹幕", .top)
-      typeToggle("隐藏底部弹幕", .bottom)
-      typeToggle("隐藏彩色弹幕", .colored)
-      Picker(selection: Binding(get: { store.filter.level }, set: { store.apply(.level($0)) })) {
-        Text("关闭").tag(0)
-        ForEach(1...10, id: \.self) { Text("\($0) 级").tag($0) }
-      } label: {
-        SettingLabel(title: "智能屏蔽", detail: "等级越高，隐藏的低质量弹幕越多；直播弹幕不受影响。")
-      }
-      if accountShield.signedIn {
-        Toggle(isOn: Binding(get: { accountShield.shield?.enabled ?? true }, set: { accountShield.setEnabled($0) })) {
-          SettingLabel(title: "使用账号屏蔽词", detail: accountSummary)
-        }.toggleStyle(.switch).controlSize(.small).disabled(accountShield.shield == nil)
-        LabeledContent {
-          if accountShield.syncing { ProgressView().controlSize(.small) }
-          else { Button("同步") { accountShield.sync() } }
-        } label: {
-          SettingLabel(title: "从哔哩哔哩同步", detail: accountShield.message ?? "")
-        }
-      }
-      LabeledContent {
-        HStack(spacing: 6) {
-          TextField("关键词，或 /正则/", text: $draftRule, prompt: Text("关键词，或 /正则/")).labelsHidden().frame(width: 200).onSubmit(addRule)
-          Button("添加", action: addRule).disabled(draftRule.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
-      } label: {
-        SettingLabel(title: "屏蔽词", detail: ruleError ?? "包含这些词的弹幕不再显示。")
-      }
-      ForEach(store.filter.rules, id: \.self) { rule in
-        LabeledContent {
-          Button { store.apply(.removeRule(rule)) } label: { Image(systemName: "minus.circle") }
-            .buttonStyle(.borderless).help("移除「\(rule)」")
-        } label: {
-          Text(rule).font(Theme.Font.body.monospaced()).lineLimit(1).truncationMode(.middle)
-        }
-      }
+      DanmakuShieldEditor(style: .settings)
     } header: {
       Text("屏蔽")
-    }
-  }
-
-  private var accountSummary: String {
-    guard let shield = accountShield.shield else { return "还没有同步。规则在哔哩哔哩网页或手机 App 中管理。" }
-    let time = shield.syncedAt.formatted(date: .omitted, time: .shortened)
-    return "关键词 \(shield.keywords.count) · 正则 \(shield.patterns.count) · 用户 \(shield.users.count)，\(time) 同步。"
-  }
-
-  private func typeToggle(_ title: String, _ type: DanmakuFilterEdit.CommentType) -> some View {
-    Toggle(title, isOn: Binding(get: { store.filter.hides(type) }, set: { store.apply(.hide(type, $0)) }))
-      .toggleStyle(.switch).controlSize(.small)
-  }
-
-  private func addRule() {
-    switch DanmakuFilter.validate(draftRule) {
-    case .success(let rule):
-      guard !store.filter.rules.contains(rule) else { draftRule = ""; return }
-      guard store.filter.rules.count < DanmakuFilter.maximumRules else { ruleError = "最多 \(DanmakuFilter.maximumRules) 条。"; return }
-      store.apply(.addRule(rule)); draftRule = ""; ruleError = nil
-    case .failure(.empty): break
-    case .failure(.tooLong): ruleError = "每条不超过 \(DanmakuFilter.maximumRuleLength) 个字符。"
-    case .failure(.invalidRegex): ruleError = "正则表达式无效，请检查括号与转义。"
-    case .failure(.tooComplex): ruleError = "这个正则可能非常慢，请写得更具体一些。"
     }
   }
 }

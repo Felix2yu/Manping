@@ -1174,6 +1174,9 @@ import WebKit
     }
     DanmakuShieldSync.shared.onChange = refreshShields
     DanmakuFilterStore.shared.onChange = refreshShields
+    // Reads the sync folder shortly after launch, so a change made on another Mac while this one
+    // was closed is applied before the user starts fiddling.
+    SyncController.shared.attach(model: self)
     // Applies the saved Spotlight preference now (clearing a disabled index left from before).
     if !usesUIFixtures { _ = watchActivity }
     scrollAcceleration.setEnabled(appSettings.bool(.scrollAcceleration))
@@ -3148,6 +3151,9 @@ import WebKit
     rememberHistoryPosition()
     browsingBesidePlayback = false
     clipPlayback.stop(.stopped)
+    // Last reliable moment to publish settings and shield rules; it gives up after a second so
+    // quitting never hangs on a folder that went away.
+    SyncController.shared.flushAndStop()
     aiRuntime?.shutdown()
     progressReporter.flush()
     cancelNextPlayback()

@@ -98,7 +98,7 @@ final class DanmakuTimelineViewportCacheTests: XCTestCase {
     cache.update(source: source, scrollingDurationScale: 1.5)
     XCTAssertNotEqual(cache.timeline.layoutRevision, beforeSpeed)
     var filter = DanmakuFilter()
-    filter.rules = ["Other"]
+    filter.rules = [DanmakuShieldRule(kind: .keyword, value: "Other")]
     source.setFilter(filter)
     cache.update(source: source, scrollingDurationScale: 1.5)
     XCTAssertEqual(cache.timeline.visible(at: 2, speed: 0.5).map(\.comment.text), ["Original", "New suffix"])

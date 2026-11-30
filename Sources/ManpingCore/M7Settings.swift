@@ -493,6 +493,20 @@ extension MacSettings {
     latest.save(key, to: defaults)
     return latest
   }
+
+  /// Commits many fields on top of what is stored now, all or nothing. A key the catalog rejects
+  /// aborts the whole batch before anything is written: a document that was applied halfway is
+  /// indistinguishable from a merge bug, and the next publish would spread it to every device.
+  public static func committingBatch(_ values: [MacSettingKey: MacSettingValue],
+    capabilities: Set<MacSettingKey>, to defaults: any PreferencesStore) -> MacSettings? {
+    var latest = load(from: defaults)
+    let ordered = values.sorted { $0.key.rawValue < $1.key.rawValue }
+    for (key, value) in ordered {
+      guard latest.set(key, value, capabilities: capabilities) else { return nil }
+    }
+    for (key, _) in ordered { latest.save(key, to: defaults) }
+    return latest
+  }
 }
 
 extension MacSettingDescriptor {

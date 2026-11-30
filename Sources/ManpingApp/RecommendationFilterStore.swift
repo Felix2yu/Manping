@@ -14,6 +14,8 @@ import ManpingCore
   @Published private(set) var filter = RecommendationFilter()
   /// Session-only undo state; the hidden record itself is persisted in `filter`.
   @Published private(set) var lastHide: RecommendationHiddenVideo?
+  /// Fired after a write that actually reached the store; sync uses it to schedule a publish.
+  var didPersist: (() -> Void)?
   private let defaults: any PreferencesStore
 
   init(defaults: any PreferencesStore? = nil) {
@@ -117,10 +119,29 @@ import ManpingCore
     videos.filter { !filters($0) }
   }
 
+  /// Replaces the whole list with a merged one from another device. Returns false when nothing
+  /// changed, and rolls the in-memory list back when the write fails.
+  @discardableResult
+  func replace(with next: RecommendationFilter) -> Bool {
+    guard next != filter else { return false }
+    let previous = filter
+    let previousUndo = lastHide
+    filter = next
+    if let lastHide, !next.hiddenVideos.contains(where: { $0.id == lastHide.id }) { self.lastHide = nil }
+    guard save() else {
+      filter = previous
+      lastHide = previousUndo
+      return false
+    }
+    return true
+  }
+
   @discardableResult
   private func save() -> Bool {
     guard let data = try? JSONEncoder().encode(filter) else { return false }
     defaults.set(data, forKey: Self.key)
-    return defaults.data(forKey: Self.key) == data
+    guard defaults.data(forKey: Self.key) == data else { return false }
+    didPersist?()
+    return true
   }
 }

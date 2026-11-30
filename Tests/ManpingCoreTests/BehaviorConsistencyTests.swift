@@ -64,18 +64,25 @@ final class BehaviorConsistencyTests: XCTestCase {
   func testShieldEditsMergeIntoTheLatestRules() {
     let stored = DanmakuFilter(rules: ["剧透"])
     // The settings window still holds `stored`; the player panel adds a rule meanwhile.
-    let afterPanel = stored.applying(.addRule("/前方高能/"))
+    let afterPanel = stored.applying(.addRule(DanmakuShieldRule(kind: .pattern, value: "前方高能")))
     // A type switch in the settings window is applied to the latest rules, not its old copy.
     let afterWindow = afterPanel.applying(.hide(.top, true))
-    XCTAssertEqual(afterWindow.rules, ["剧透", "/前方高能/"])
+    XCTAssertEqual(afterWindow.rules.map(\.value), ["剧透", "前方高能"])
+    XCTAssertEqual(afterWindow.rules.map(\.kind), [.keyword, .pattern])
     XCTAssertTrue(afterWindow.hideTop)
     XCTAssertTrue(afterWindow.hides(.top))
     XCTAssertFalse(afterWindow.hides(.bottom))
-    XCTAssertEqual(afterWindow.applying(.addRule("剧透")).rules.count, 2)
-    XCTAssertEqual(afterWindow.applying(.removeRule("剧透")).rules, ["/前方高能/"])
+    XCTAssertEqual(afterWindow.applying(.addRule(DanmakuShieldRule(kind: .keyword, value: "剧透"))).rules.count, 2)
+    let spoiler = afterWindow.rules.first { $0.value == "剧透" }
+    XCTAssertNotNil(spoiler)
+    XCTAssertEqual(afterWindow.applying(.removeRule(spoiler?.id ?? UUID())).rules.map(\.value), ["前方高能"])
     XCTAssertEqual(afterWindow.applying(.level(12)).level, 10)
-    let full = DanmakuFilter(rules: (0..<DanmakuFilter.maximumRules).map { "r\($0)" })
-    XCTAssertEqual(full.applying(.addRule("new")).rules.count, DanmakuFilter.maximumRules)
+    // Limits are per kind, so a full keyword list rejects one more keyword but still takes a pattern.
+    let full = DanmakuFilter(rules: (0..<DanmakuShieldLimits.keywordCap).map { "r\($0)" })
+    XCTAssertEqual(full.applying(.addRule(DanmakuShieldRule(kind: .keyword, value: "new"))).rules.count,
+      DanmakuShieldLimits.keywordCap)
+    XCTAssertEqual(full.applying(.addRule(DanmakuShieldRule(kind: .pattern, value: "new"))).rules.count,
+      DanmakuShieldLimits.keywordCap + 1)
   }
 
   // MARK: 全部播放 (F4)

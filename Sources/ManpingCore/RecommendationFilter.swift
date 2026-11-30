@@ -64,6 +64,14 @@ public struct RecommendationFilter: Codable, Equatable, Sendable {
 
   public init() {}
 
+  /// Builds a whole filter at once, deduplicated the same way decoding does. Used when a merged
+  /// document from another device replaces the local list.
+  public init(rules: [RecommendationFilterRule], hiddenVideos: [RecommendationHiddenVideo]) {
+    self.init()
+    for rule in rules { _ = add(rule) }
+    for video in hiddenVideos { _ = addHidden(video) }
+  }
+
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.init()

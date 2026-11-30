@@ -40,12 +40,6 @@ import Foundation
 
   func sync() { if let mid { schedule?.cancel(); schedule = nil; sync(expectedMid: mid) } }
 
-  func setEnabled(_ enabled: Bool) {
-    guard var next = shield, next.enabled != enabled else { return }
-    next.enabled = enabled
-    update(next, store: true)
-  }
-
   private func sync(expectedMid: Int64) {
     guard let service, task == nil else { return }
     syncing = true; message = nil
@@ -54,10 +48,12 @@ import Foundation
       do {
         var fetched = try await service.danmakuAccountShield(expectedIdentity: identity)
         guard let self, !Task.isCancelled, self.mid == expectedMid else { return }
-        // The switch may have changed while the request ran: keep its current value.
-        fetched.enabled = self.shield?.enabled ?? true
+        // The switch is gone: `DanmakuFilter.source` decides whether the list applies, so the
+        // cached flag is only carried for older files to keep decoding.
+        fetched.enabled = true
         self.update(fetched, store: true)
-        self.message = fetched.skipped > 0 ? "已跳过 \(fetched.skipped) 条无效或过慢的正则" : nil
+        self.message = fetched.rejected.isEmpty ? nil
+          : "有 \(fetched.rejected.count) 条规则未采用，展开清单可查看原因"
         self.syncing = false; self.task = nil
         self.scheduleRefresh(after: Self.refreshInterval)
       } catch {
