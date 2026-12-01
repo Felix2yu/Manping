@@ -33,6 +33,8 @@ PATTERNS = {
 VERBATIM = ('ThirdPartyNotices/Libraries/',)
 ALLOWED_EMAILS = re.compile(r'noreply|@example\.|\.invalid$|@users\.noreply\.github\.com|licensing@|@fsf\.org|@gnu\.org'
                             r'|^(user|pass|password|name)@', re.I)
+# "Chrome/131.0.0.0" and similar browser versions have the IPv4 shape.
+UA_VERSION = re.compile(r'(?:Chrome|Chromium|Safari|Version|Firefox|FxiOS|CriOS|Edg|OPR|AppleWebKit)/$', re.I)
 
 
 def looks_secret(key, value):
@@ -85,9 +87,11 @@ def scan_text(name, text, deny):
                     if address.is_private or address.is_loopback or address.is_unspecified or address.is_reserved \
                             or address.is_link_local or str(address).startswith(('192.0.2.', '198.51.100.', '203.0.113.')):
                         continue
-                    # Dotted versions ("luajit 5.1.2.1", "libfoo.5.1.2.1.dylib") are not addresses.
+                    # Dotted versions ("luajit 5.1.2.1", "libfoo.5.1.2.1.dylib", browser
+                    # User-Agent "Chrome/131.0.0.0") are not addresses.
                     before = line[max(0, match.start() - 12):match.start()]
                     if re.search(r'(version|[A-Za-z]-|\d\.|[A-Za-z]\.)$', before, re.I) or 'luajit' in line.lower() \
+                            or UA_VERSION.search(before) \
                             or re.search(r'\b(?:ninja|meson)==\s*$', before, re.I):
                         continue
                 problems.append(f'{name}:{line_number}: {label}: {shown(value[:80])}')
