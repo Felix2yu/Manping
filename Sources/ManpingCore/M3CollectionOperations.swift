@@ -1,7 +1,7 @@
 import Foundation
 
-// Exact BiliKernel 22fdf8ca ViewLaterClient/MyClient routes. Mutations are
-// App-signed, token-bound POSTs; appREST neither attaches cookies nor retries.
+// Exact BiliKernel 22fdf8ca ViewLaterClient/MyClient routes. Mutations are Web POSTs
+// authenticated by cookies and CSRF, sent once and never retried.
 extension BiliService {
   public func collectionViewLater(page: Int = 1, expectedIdentity: AuthSnapshot) async throws -> LibraryPage<LibraryEntry> {
     try collectionPage(page)

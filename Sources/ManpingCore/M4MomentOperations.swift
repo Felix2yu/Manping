@@ -29,10 +29,11 @@ public actor MomentOperationsService {
       method: "DynamicThumb", type: .unary)
     let payload = request
     let transport = self.transport; let metadata = self.metadata
+    let buvid = await auth.cookieValue("buvid3")
     do {
       _ = try await auth.withRPCIdentity(requireToken: true, expectedIdentity: expectedIdentity) { snapshot in
         try await transport.unary(payload, response: Bilibili_App_Dynamic_V2_NoReply.self,
-          descriptor: descriptor, metadata: metadata.build(snapshot))
+          descriptor: descriptor, metadata: metadata.build(snapshot, outerBuvid: buvid))
       }
     } catch { throw BiliRPCError.sanitized(error) }
   }

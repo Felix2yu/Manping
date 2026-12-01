@@ -39,10 +39,11 @@ public actor VideoOperationStateSource {
       var request = Bilibili_App_View_V1_ViewReq()
       request.aid = aid; request.fnval = 16
       let value = request
+      let buvid = await auth.cookieValue("buvid3")
       return try await auth.withRPCIdentity(requireToken: true, expectedIdentity: expectedIdentity) { snapshot in
         let reply = try await transport.unary(value, response: Bilibili_App_View_V1_ViewReply.self,
           descriptor: MethodDescriptor(fullyQualifiedService: "bilibili.app.view.v1.View", method: "View", type: .unary),
-          metadata: metadata.build(snapshot))
+          metadata: metadata.build(snapshot, outerBuvid: buvid))
         guard reply.hasReqUser, reply.hasArc, reply.arc.aid == aid else {
           throw BiliRPCError.invalidPayload("view.req_user")
         }

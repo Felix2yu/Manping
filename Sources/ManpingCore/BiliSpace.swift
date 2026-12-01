@@ -198,7 +198,8 @@ extension BiliService {
     let nav = try await json("/x/space/navnum", params: ["mid": String(mid)])
     let top: [String: Any]
     do { top = try await json("/x/space/top/arc", params: ["vmid": String(mid)]) }
-    catch BiliError.api(-404, _) { top = [:] }
+    // B站对没有置顶视频的空间返回 53016（"没有置顶视频"），与 -404 一样视为空置顶，不是加载失败。
+    catch BiliError.api(let code, _) where code == -404 || code == 53016 { top = [:] }
     // This endpoint's data is an array, unlike the dictionary-only json helper.
     let body = try await data(URL(string: "https://api.bilibili.com/x/space/masterpiece?vmid=\(mid)")!)
     guard let envelope = try JSONSerialization.jsonObject(with: body) as? [String: Any],

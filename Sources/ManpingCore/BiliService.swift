@@ -255,12 +255,19 @@ public actor BiliService {
       appToken = token
     }
   }
-  /// Honest, stable profiles instead of mixing a Safari desktop UA with native App endpoints.
-  /// These are ordinary client identifiers, not a risk-control bypass.
-  public static let webUserAgent = "Manping/1.0 (macOS; Native)"
-  /// Compatibility name for live WebSocket callers outside this change's file scope.
-  public static let browserUserAgent = webUserAgent
-  public static let appUserAgent = "Manping/1.0 (iPhone; iOS 16.6)"
+  /// One single User-Agent for every transport (REST, gRPC, WebSocket) so the server sees
+  /// One single browser User-Agent for every web transport (REST web, subtitle, live chat).
+  public static let sharedUserAgent =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  public static let webUserAgent = sharedUserAgent
+  public static let browserUserAgent = sharedUserAgent
+  /// Coherent native-App User-Agent, only for App-only endpoints that genuinely require App
+  /// signing (passport TV QR login). It is internally consistent with that channel's appkey.
+  public static let appUserAgent =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 BiliApp/80200100 os/ios model/iPhone14,2 mobi_app/iphone build/80200100"
+  /// Coherent gRPC App User-Agent (no browser, no library name) for grpc.biliapi.net.
+  public static let rpcUserAgent =
+    "bili-universal/80200100 os/ios model/iPhone14,2 mobi_app/iphone build/80200100 channel/bilibili140 osVer/16.6"
   public static let webReferer = "https://www.bilibili.com/"
   public static let appReferer = "https://app.bilibili.com/"
   public nonisolated func request(_ url: URL) -> URLRequest {
@@ -536,46 +543,22 @@ public actor BiliService {
     if let expectedIdentity { try checkRESTIdentity(expectedIdentity) }
     let epoch = authEpoch
     let revision = identityRevision
-    let useApp = appToken != nil
     do {
       guard let cid = video.cid, cid > 0 else { throw BiliError.invalidResponse("Missing cid") }
-      let payload: [String: Any]
-      if useApp {
-        // Authorize before resolving an AV identifier: failures must not become anonymous playback.
-        _ = try await ensureAppToken()
-        try checkIdentity(revision, epoch: epoch)
-        let aid: Int64
-        if let value = video.aid, value > 0 {
-          aid = value
-        } else {
-          guard !video.bvid.isEmpty else { throw BiliError.invalidResponse("Missing aid/bvid") }
-          let resolved = try await detail(video.bvid, expectedIdentity: expectedIdentity)
-          try checkIdentity(revision, epoch: epoch)
-          guard let value = resolved.aid, value > 0 else {
-            throw BiliError.invalidResponse("Missing aid")
-          }
-          aid = value
-        }
-        payload = try await appObject(
-          .playback,
-          fields: [
-            "fnver": "0", "cid": String(cid), "fourk": "1", "fnval": "4048",
-            "qn": String(quality ?? 64),
-            "oType": "json", "avid": String(aid),
-          ], expectedIdentity: expectedIdentity)
+      // Web persona: `x/player/wbi/playurl` authenticates with the login cookies and returns
+      // every quality the account may use. The App endpoint only accepts App-signed access
+      // keys, so under web signing it degrades to anonymous 480P for every account.
+      var params = [
+        "cid": String(cid), "qn": String(quality ?? 127), "fnval": "4048", "fourk": "1",
+      ]
+      if let aid = video.aid, aid > 0 {
+        params["avid"] = String(aid)
+      } else if !video.bvid.isEmpty {
+        params["bvid"] = video.bvid
       } else {
-        var params = [
-          "cid": String(cid), "qn": String(quality ?? 127), "fnval": "4048", "fourk": "1",
-        ]
-        if let aid = video.aid, aid > 0 {
-          params["avid"] = String(aid)
-        } else if !video.bvid.isEmpty {
-          params["bvid"] = video.bvid
-        } else {
-          throw BiliError.invalidResponse("Missing aid/bvid")
-        }
-        payload = try await json("/x/player/wbi/playurl", params: params, signed: true)
+        throw BiliError.invalidResponse("Missing aid/bvid")
       }
+      let payload = try await json("/x/player/wbi/playurl", params: params, signed: true)
       try checkIdentity(revision, epoch: epoch)
       return try PlaybackManifest.parse(payload)
     } catch {
@@ -731,7 +714,6 @@ public actor BiliService {
         fields["csrf"] = csrf
         fields["access_key"] = nil
       }
-      if route == .playback { fields["mid"] = token.map { String($0.mid) } }
       if [.favoriteFolders, .libraryGallery, .libraryFolders].contains(route) {
         fields["up_mid"] = token.map { String($0.mid) }
       }
@@ -739,36 +721,25 @@ public actor BiliService {
       if [.articleRecommend, .articleList].contains(route) {
         fields["mid"] = token.map { String($0.mid) }
       }
-      let cookieMutation = [
-        .articleLike, .articleFavoriteAdd, .articleFavoriteDelete, .danmakuSend,
-      ].contains(route)
-      if cookieMutation {
+      // Web persona: every write goes to a web endpoint authenticated by the login cookies plus
+      // a CSRF token, and never carries an App access_key. Read the CSRF only after the token
+      // refresh and identity checks above, from this actor's current cookie jar.
+      if route.isMutation {
         let cookies = jar.matching(URL(string: route.url)!, now: now())
         guard cookies.contains(where: { $0.name == "SESSDATA" && !$0.value.isEmpty }),
           let csrf = cookies.first(where: { $0.name == "bili_jct" && !$0.value.isEmpty })?.value
         else { throw AuthFailure.missingCSRF }
         fields["csrf"] = csrf
+        fields["access_key"] = nil
       }
-      // PGC mutations retain the fixed SDK's App-token/no-Cookie protocol.
-      // Read CSRF only after token refresh and identity checks from this actor's
-      // current cookie jar. Token-only identities remain valid App signers.
-      if [.pgcFollowAdd, .pgcFollowDelete, .pgcLike, .pgcCoin, .pgcTriple, .pgcFavorite].contains(
-        route)
-      {
-        let cookies = jar.matching(URL(string: route.url)!, now: now())
-        fields["csrf"] = cookies.first(where: { $0.name == "bili_jct" && !$0.value.isEmpty })?.value
-      }
-      let form =
-        route == .pgcPlayback
-        ? AppForm.webAuthorized(
-          fields, timestampMilliseconds: Int64(now().timeIntervalSince1970 * 1000),
-          accessKey: token?.accessToken)
-        : AppForm.authorized(
-          fields, timestamp: Int64(now().timeIntervalSince1970),
-          accessKey: token?.accessToken)
+      // Every REST call is signed with the web appkey, with no `mobi_app=iphone` or
+      // `platform=ios`, which removes the previous "App form identity" footprint.
+      let form = AppForm.webAuthorized(
+        fields, timestampMilliseconds: Int64(now().timeIntervalSince1970 * 1000),
+        accessKey: route.isMutation ? nil : token?.accessToken)
       var url = URLComponents(string: route.url)!
       if !route.isMutation { url.percentEncodedQuery = String(decoding: form, as: UTF8.self) }
-      var request = appRequest(url.url!)
+      var request = request(url.url!)
       if route.isMutation {
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -779,7 +750,8 @@ public actor BiliService {
       try beforeSend()
       let response = try await send(
         request, epoch: epoch,
-        useCookies: cookieMutation || route == .librarySeasonContents || route == .curated,
+        useCookies: route.isMutation || [.librarySeasonContents, .curated, .pgcPlayback]
+          .contains(route),
         receiveCookies: false,
         beforeSend: beforeSend)
       try checkIdentity(revision, epoch: epoch)
@@ -883,10 +855,11 @@ public actor BiliService {
     }
     let seconds = Int64(now().timeIntervalSince1970)
     values["build"] = "80200100"
-    values["appkey"] = route == .users ? "aa1e74ee4874176e" : AppForm.appKey
-    values["platform"] = route == .users ? "web" : "ios"
-    values["mobi_app"] = route == .users ? nil : (route.isPOST && route != .send ? "web" : "iphone")
-    values["ts"] = String(route == .users ? Int64(now().timeIntervalSince1970 * 1000) : seconds)
+    // Unified web identity for the private-message channel as well.
+    values["appkey"] = "aa1e74ee4874176e"
+    values["platform"] = "web"
+    values["mobi_app"] = nil
+    values["ts"] = String(Int64(now().timeIntervalSince1970 * 1000))
     values["wts"] = String(seconds)
     // Exact SDK GenerateRID signs raw values, preserving message punctuation in the form body.
     let query = values.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: "&")
@@ -894,7 +867,7 @@ public actor BiliService {
     let form = AppForm.encoded(values)
     var components = URLComponents(url: target, resolvingAgainstBaseURL: false)!
     if !route.isPOST { components.percentEncodedQuery = String(decoding: form, as: UTF8.self) }
-    var request = route == .users ? request(components.url!) : appRequest(components.url!)
+    var request = request(components.url!)
     if route.isPOST {
       request.httpMethod = "POST"
       request.httpBody = form
@@ -918,24 +891,10 @@ public actor BiliService {
   {
     try checkRESTIdentity(expectedIdentity)
     guard aid > 0, cid > 0 else { throw BiliError.invalidResponse("Invalid subtitle identifiers") }
-    var url = URLComponents(string: "https://api.bilibili.com/x/player/wbi/v2")!
-    url.percentEncodedQuery = String(
-      decoding: AppForm.authorized(
-        ["aid": String(aid), "cid": String(cid)],
-        timestamp: Int64(now().timeIntervalSince1970)), as: UTF8.self)
-    let body = try await send(
-      appRequest(url.url!), epoch: expectedIdentity.epoch, useCookies: true, receiveCookies: false
-    ).body
+    // Web endpoint, so sign it exactly like the web frontend (WBI + cookies), not with the App form.
+    let data = try await json(
+      "/x/player/wbi/v2", params: ["aid": String(aid), "cid": String(cid)], signed: true)
     try checkRESTIdentity(expectedIdentity)
-    guard let root = try JSONSerialization.jsonObject(with: body) as? [String: Any],
-      let code = root["code"] as? Int
-    else {
-      throw BiliError.invalidResponse("Invalid subtitle metadata envelope")
-    }
-    guard code == 0 else { throw BiliError.api(code, "没能获取字幕信息") }
-    guard let data = root["data"] as? [String: Any] else {
-      throw BiliError.invalidResponse("Missing subtitle metadata")
-    }
     return data
   }
   func subtitleBodyData(_ url: URL, expectedIdentity: AuthSnapshot) async throws -> Data {
@@ -1203,8 +1162,10 @@ public actor BiliService {
   }
   public func appRESTParameters(_ fields: [String: String]) async throws -> Data {
     let token = try await ensureAppToken()
-    return AppForm.authorized(
-      fields, timestamp: Int64(now().timeIntervalSince1970), accessKey: token.accessToken)
+    // Web identity for callers building their own REST query (no App form).
+    return AppForm.webAuthorized(
+      fields, timestampMilliseconds: Int64(now().timeIntervalSince1970 * 1000),
+      accessKey: token.accessToken)
   }
   public func accountName() async throws -> String {
     try await json("/x/web-interface/nav")["uname"] as? String ?? "已登录"

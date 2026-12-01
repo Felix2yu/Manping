@@ -14,7 +14,7 @@ public struct FavoriteFolder: Identifiable, Sendable, Equatable {
 // These paths and parameter mappings follow BiliKernel 22fdf8ca (GPL-3.0).
 enum BiliAppRoute {
   case curated, recommend, partitions, region, regionMore, child, childMore, childSorted
-  case playback, favoriteFolders, like, coin, triple, favorite, following
+  case favoriteFolders, like, coin, triple, favorite, following
   case followGroups, followGroupUsers, followers, libraryGallery, libraryFolders
   case libraryContents, librarySeasonContents, viewLater, favoriteBangumi, favoriteCinema
   case relationship, searchTrending, searchRecommend, spaceArchiveCursor
@@ -46,12 +46,12 @@ enum BiliAppRoute {
     case .replyAdd: "https://api.bilibili.com/x/v2/reply/add"
     case .danmakuSend: "https://api.bilibili.com/x/v2/dm/post"
     case .pgcOperationState: "https://api.bilibili.com/pgc/season/episode/community"
-    case .pgcFollowAdd: "https://api.bilibili.com/pgc/app/follow/add"
-    case .pgcFollowDelete: "https://api.bilibili.com/pgc/app/follow/del"
-    case .pgcLike: "https://app.bilibili.com/x/v2/view/like"
-    case .pgcCoin: "https://app.bilibili.com/x/v2/view/coin/add"
-    case .pgcTriple: "https://app.bilibili.com/x/v2/view/like/triple"
-    case .pgcFavorite: "https://api.bilibili.com/x/v3/fav/resource/batch-deal"
+    case .pgcFollowAdd: "https://api.bilibili.com/pgc/web/follow/add"
+    case .pgcFollowDelete: "https://api.bilibili.com/pgc/web/follow/del"
+    case .pgcLike: "https://api.bilibili.com/x/web-interface/archive/like"
+    case .pgcCoin: "https://api.bilibili.com/x/web-interface/coin/add"
+    case .pgcTriple: "https://api.bilibili.com/x/web-interface/archive/like/triple"
+    case .pgcFavorite: "https://api.bilibili.com/x/v3/fav/resource/deal"
     case .pgcTimeline: "https://api.bilibili.com/pgc/app/timeline"
     case .pgcConditions: "https://api.bilibili.com/pgc/season/index/condition"
     case .pgcIndex: "https://api.bilibili.com/pgc/season/index/result"
@@ -68,7 +68,6 @@ enum BiliAppRoute {
     case .child: "https://app.bilibili.com/x/v2/region/dynamic/child"
     case .childMore: "https://app.bilibili.com/x/v2/region/dynamic/child/list"
     case .childSorted: "https://app.bilibili.com/x/v2/region/show/child/list"
-    case .playback: "https://api.bilibili.com/x/player/playurl"
     case .favoriteFolders: "https://api.bilibili.com/x/v3/fav/folder/created/list-all"
     case .followGroups: "https://api.bilibili.com/x/relation/tags"
     case .followGroupUsers: "https://api.bilibili.com/x/relation/tag"
@@ -88,11 +87,11 @@ enum BiliAppRoute {
     case .laterClear: "https://api.bilibili.com/x/v2/history/toview/clear"
     case .laterAdd: "https://api.bilibili.com/x/v2/history/toview/add"
     case .favoriteRemove: "https://api.bilibili.com/x/v3/fav/resource/batch-del"
-    case .pgcFavoriteRemove: "https://api.bilibili.com/pgc/app/follow/del"
-    case .like: "https://app.bilibili.com/x/v2/view/like"
-    case .coin: "https://app.bilibili.com/x/v2/view/coin/add"
-    case .triple: "https://app.bilibili.com/x/v2/view/like/triple"
-    case .favorite: "https://api.bilibili.com/x/v3/fav/resource/batch-deal"
+    case .pgcFavoriteRemove: "https://api.bilibili.com/pgc/web/follow/del"
+    case .like: "https://api.bilibili.com/x/web-interface/archive/like"
+    case .coin: "https://api.bilibili.com/x/web-interface/coin/add"
+    case .triple: "https://api.bilibili.com/x/web-interface/archive/like/triple"
+    case .favorite: "https://api.bilibili.com/x/v3/fav/resource/deal"
     case .following: "https://api.bilibili.com/x/relation/modify"
     case .historyReport: "https://api.bilibili.com/x/v2/history/report"
     }
@@ -108,7 +107,7 @@ enum BiliAppRoute {
   }
   var requiresToken: Bool {
     switch self {
-    case .pgcOperationState, .messageReply, .messageAt, .messageLike, .messageUnread, .playback, .favoriteFolders, .followGroups, .followGroupUsers, .followers, .relationship,
+    case .pgcOperationState, .messageReply, .messageAt, .messageLike, .messageUnread, .favoriteFolders, .followGroups, .followGroupUsers, .followers, .relationship,
       .libraryGallery, .libraryFolders, .libraryContents, .librarySeasonContents, .viewLater, .favoriteBangumi, .favoriteCinema: true
     default: isMutation
     }
@@ -132,10 +131,10 @@ extension BiliService {
         id: id, title: title, containsVideo: JSONValue.int($0["fav_state"]) == 1)
     }
   }
-  // The fixed SDK maps isLike=true to like=0; preserve this contract explicitly.
+  /// The Web endpoints use `like=1` to like and `like=2` to undo.
   public func setVideoLiked(aid: Int64, liked: Bool, expectedIdentity: AuthSnapshot? = nil) async throws {
     try positiveIdentifier(aid)
-    _ = try await appREST(.like, fields: ["aid": String(aid), "like": liked ? "0" : "1"], expectedIdentity: expectedIdentity)
+    _ = try await appREST(.like, fields: ["aid": String(aid), "like": liked ? "1" : "2"], expectedIdentity: expectedIdentity)
   }
   public func coinVideo(aid: Int64, count: Int, alsoLike: Bool, expectedIdentity: AuthSnapshot? = nil) async throws {
     try positiveIdentifier(aid)
@@ -181,7 +180,7 @@ extension BiliService {
     else {
       throw BiliError.invalidResponse("Invalid favorite folder selection")
     }
-    var fields = ["resources": "\(aid):2"]
+    var fields = ["rid": String(aid), "type": "2"]
     if !add.isEmpty {
       fields["add_media_ids"] = Array(Set(add)).sorted().map(String.init).joined(separator: ",")
     }

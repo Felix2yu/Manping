@@ -21,10 +21,11 @@ public actor LibraryRPCService {
   ) async throws -> Response {
     let transport = self.transport; let metadata = self.metadata
     let descriptor = MethodDescriptor(fullyQualifiedService: service, method: method, type: .unary)
+    let buvid = await auth.cookieValue("buvid3")
     do {
       return try await auth.withRPCIdentity(requireToken: authenticated, expectedIdentity: expectedIdentity) { snapshot in
         try await transport.unary(request, response: response, descriptor: descriptor,
-                                  metadata: metadata.build(snapshot))
+                                  metadata: metadata.build(snapshot, outerBuvid: buvid))
       }
     } catch { throw BiliRPCError.sanitized(error) }
   }

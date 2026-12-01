@@ -26,7 +26,7 @@ extension BiliService {
   }
   public func setPGCLiked(aid: Int64, liked: Bool, expectedIdentity: AuthSnapshot) async throws {
     guard aid > 0 else { throw BiliError.invalidResponse("Invalid PGC aid") }
-    _ = try await appREST(.pgcLike, fields: ["aid": String(aid), "like": liked ? "0" : "1"], expectedIdentity: expectedIdentity)
+    _ = try await appREST(.pgcLike, fields: ["aid": String(aid), "like": liked ? "1" : "2"], expectedIdentity: expectedIdentity)
   }
   public func coinPGC(aid: Int64, count: Int, alsoLike: Bool, expectedIdentity: AuthSnapshot) async throws {
     guard aid > 0, (1...2).contains(count) else { throw BiliError.invalidResponse("Invalid PGC coin selection") }
@@ -41,7 +41,7 @@ extension BiliService {
   public func updatePGCFavorite(aid: Int64, add: [Int64], remove: [Int64], expectedIdentity: AuthSnapshot) async throws {
     guard aid > 0, add.allSatisfy({ $0 > 0 }), remove.allSatisfy({ $0 > 0 }),
       Set(add).isDisjoint(with: Set(remove)), !add.isEmpty || !remove.isEmpty else { throw BiliError.invalidResponse("Invalid PGC favorite selection") }
-    var fields = ["resources": "\(aid):2"]
+    var fields = ["rid": String(aid), "type": "2"]
     if !add.isEmpty { fields["add_media_ids"] = Set(add).sorted().map(String.init).joined(separator: ",") }
     if !remove.isEmpty { fields["del_media_ids"] = Set(remove).sorted().map(String.init).joined(separator: ",") }
     _ = try await appREST(.pgcFavorite, fields: fields, expectedIdentity: expectedIdentity)

@@ -153,10 +153,10 @@
     },
     {
       "formula": "luajit",
-      "version": "2.1.1795119671",
-      "source": "/opt/homebrew/Cellar/luajit/2.1.1795119671/lib/libluajit-5.1.2.1.1795119671.dylib",
-      "library": "libluajit-5.1.2.1.1795119671.dylib",
-      "sha256": "d557d4ef1362101aebbdfecf319997d3ad3f5d15b94bfd25f273e6184234c8d2"
+      "version": "2.1.1795877850",
+      "source": "/opt/homebrew/Cellar/luajit/2.1.1795877850/lib/libluajit-5.1.2.1.1795877850.dylib",
+      "library": "libluajit-5.1.2.1.1795877850.dylib",
+      "sha256": "15f10174bf1ccf3dc861ae491e88d543d81be67815e231fe6103acfeb833377c"
     },
     {
       "library": "liblzma.5.dylib",
@@ -182,7 +182,7 @@
     {
       "source": ".build/mpv-build/libmpv.2.dylib",
       "library": "libmpv.2.dylib",
-      "sha256": "5d760d6a5779c6fea4833a4fbf152792ef05abc8da700083f836de67425effe4"
+      "sha256": "78d59b88a42e9d78f6f45d121ce9a4018f740a6db9b95ff4c4bba7e3b91e2ebb"
     },
     {
       "formula": "mujs",
@@ -347,7 +347,7 @@
       "-Dvulkan=disabled",
       "-Dswift-flags="
     ],
-    "librarySHA256": "5d760d6a5779c6fea4833a4fbf152792ef05abc8da700083f836de67425effe4"
+    "librarySHA256": "78d59b88a42e9d78f6f45d121ce9a4018f740a6db9b95ff4c4bba7e3b91e2ebb"
   },
   "biliKernelNuget": {
     "version": "0.0.2-preview2",

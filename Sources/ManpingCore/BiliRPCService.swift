@@ -43,9 +43,10 @@ public actor NativeBiliRPCService: BiliRPCService {
     guard !closed else { throw BiliRPCError.shutdown }
     let metadata = self.metadata
     let transport = self.transport
+    let buvid = await auth.cookieValue("buvid3")
     do {
       return try await auth.withRPCIdentity(requireToken: authenticated) { snapshot in
-        let headers = try metadata.build(snapshot)
+        let headers = try metadata.build(snapshot, outerBuvid: buvid)
         try Task.checkCancellation()
         return try await transport.unary(
           request, response: response, descriptor: method.descriptor, metadata: headers)
