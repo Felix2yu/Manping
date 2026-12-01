@@ -13,7 +13,7 @@ jobs:
       - name: Portable Swift core tests (Release, offline)
         run: python3 scripts/portable_core_check.py
   build-and-test:
-    runs-on: macos-27
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
