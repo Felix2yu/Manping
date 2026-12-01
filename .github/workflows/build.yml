@@ -7,7 +7,7 @@ jobs:
     container: swift:6.4@sha256:e0f67c4120502628d4ced5058df25d334332e21501ae1a0797fd0c0a96486e79
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install test runner
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
       - name: Portable Swift core tests (Release, offline)
@@ -19,7 +19,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use the newest installed Xcode
         run: |
           xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
@@ -43,7 +43,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use the newest installed Xcode
         run: |
           xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Script tests
         run: |
           python3 scripts/diagnostic_checks_test.py
