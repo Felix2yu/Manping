@@ -332,6 +332,11 @@ import WebKit
   private var endPrompted = false
   private var nextPlaybackTask: Task<Void, Never>?
   @Published var refreshToken = 0
+  /// 只有显式刷新/换页才递增。返回上层页面时 `goBack()` 仍会推进 `refreshToken`，
+  /// 但动态页不能因此丢掉刚恢复的列表与浏览位置。
+  @Published var browsingReloadToken = 0
+  /// 离开动态页时留下的现场；仅用于从上层页面返回，换页或主动刷新会清掉。
+  var momentFeedCache: MomentFeedSnapshot?
   @Published var playbackPreferences = PlaybackPreferences(
     codec: PlaybackCodec(
       rawValue: PerformanceEnvironment.defaults.string(forKey: "preferredCodec") ?? "h264")
@@ -1268,6 +1273,8 @@ import WebKit
   }
   func navigate(to page: Page) {
     noteNavigation()
+    // 换到另一个根页面是重新进入，不是从上层页面返回。
+    momentFeedCache = nil
     if hasPlayback && playbackElsewhere { leavePlaybackPage() } else { closePlayer() }
     overlays = []
     forwardRoutes = []
@@ -1371,7 +1378,7 @@ import WebKit
     }
     resumeVisiblePlayback()
     // Returning to retained UGC playback must not restart an engine still awaiting its surface.
-    if !mainShowsPlayer || selected == nil { Task { await refresh() } }
+    if !mainShowsPlayer || selected == nil { Task { await refresh(browsingReload: false) } }
   }
   /// 前进 (⌘]): reopens the route last left with 返回.
   func goForward() {
@@ -1406,7 +1413,9 @@ import WebKit
     steppingForward = false
     Task { await refresh() }
   }
-  func refresh() async {
+  /// `browsingReload` 区分「用户主动刷新/换页」与「返回上一层」：后者只推进通用令牌，
+  /// 让保留型页面（动态）恢复离开前的现场，而不是从头加载。
+  func refresh(browsingReload: Bool = true) async {
     // While the main window browses beside the mini or standalone window, it refreshes its page.
     if mainShowsPlayer, let pgcPlayback {
       await pgcPlayback.refresh()
@@ -1427,6 +1436,7 @@ import WebKit
       return
     }
     refreshToken &+= 1
+    if browsingReload { browsingReloadToken &+= 1 }
   }
   func standardRPCService() throws -> any BiliRPCService {
     if let libraryStandardRPC { return libraryStandardRPC }
@@ -2509,6 +2519,8 @@ import WebKit
     else { return }
     endPrompted = true
     cancelNextPlayback()
+    // 自动连播 off: stop at the end of the clip and wait for an explicit choice.
+    guard appSettings.bool(.autoNext) else { return }
     if appSettings.bool(.skipNextPrompt) {
       playNext()
       return
@@ -2694,6 +2706,13 @@ import WebKit
     if compactPlayer { closeMiniPlayer(activateMain: true) } else { presentMiniPlayer() }
   }
   private var mainWindow: NSWindow? { (NSApp.delegate as? AppDelegate)?.window }
+  /// Windows that show only app content: the main window, the mini panel and the detached
+  /// player. Their keys belong to the app, so keys that act nowhere there must not beep.
+  var contentWindows: [NSWindow] {
+    [mainWindow, playbackWindow.window, miniPlayer.panel,
+      player.surface?.window, pgcPlayback?.player.surface?.window,
+      livePlayback?.player.surface?.window].compactMap { $0 }
+  }
   private func presentMiniPlayer() {
     guard hasPlayback, !compactPlayer else { return }
     finishBrowsingForPlacement()

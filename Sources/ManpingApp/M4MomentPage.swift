@@ -1,3 +1,4 @@
+import AppKit
 import ManpingCore
 import SwiftUI
 
@@ -12,8 +13,10 @@ struct M4MomentPage: View {
   @State private var commentTask: Task<Void, Never>?
   @State private var loadMoreTask: Task<Void, Never>?
   @State private var viewportReady = false
+  @State private var didStart = false
   @State private var position = ScrollPosition(edge: .top)
   @State private var scrollMemory = MomentScrollMemory()
+  @State private var restoredOffset: CGPoint?
   @Environment(\.browsingPageActive) private var browsingPageActive
   @Environment(\.colorScheme) private var scheme
   init(model: AppModel) {
@@ -38,7 +41,7 @@ struct M4MomentPage: View {
       }
     }.foregroundStyle(Theme.text(scheme))
       .pageToolbar(title: "动态", segments: AnyView(sectionTabs),
-        refresh: { closeComments(); Task { await feed.refresh() } }) {
+        refresh: { resetScroll(); closeComments(); Task { await feed.refresh() } }) {
         if feed.section == .comprehensive { SidebarToggleButton(hidden: $sidebarHidden) }
       }
       .overlay {
@@ -52,11 +55,16 @@ struct M4MomentPage: View {
         }
       }
       .animation(.snappy(duration: 0.28), value: commentsPresented)
-      .task(id: viewportReady) {
-        guard viewportReady else { return }
-        await startFeed()
+      .task {
+        // 不绑定 id：几何更新会让 `.task(id:)` 重启并取消刚发出的请求。
+        while !viewportReady, !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(5))
+        }
+        guard !Task.isCancelled, !didStart else { return }
+        didStart = true
+        if restoreCachedFeed() { await feed.activate() } else { await startFeed() }
       }
-      .onChange(of: model.refreshToken) { _, _ in
+      .onChange(of: model.browsingReloadToken) { _, _ in
         guard viewportReady else { return }
         Task { await startFeed() }
       }
@@ -65,11 +73,33 @@ struct M4MomentPage: View {
         else { feed.suspend(); closeComments() }
       }
       .onChange(of: feed.identityVersion) { _, _ in closeComments() }
-      .onDisappear { feed.cancel(); closeComments() }
+      .onDisappear {
+        if case .overlay = model.browsingPage {
+          // 打开 UP 主等上层页面：保留现场，返回时直接恢复。
+          feed.suspend()
+          model.momentFeedCache = feed.makeSnapshot(scrollOffset: scrollMemory.offset)
+        } else {
+          // 换到另一个根页面：这是重新进入，下一次应当正常加载。
+          feed.cancel()
+        }
+        closeComments()
+      }
       .onExitCommand(perform: browsingPageActive ? { if commentsPresented { closeComments() } } : nil)
       .performanceScrollProbe(page: PerformanceOptions.scrollPage ?? "")
   }
+  private func restoreCachedFeed() -> Bool {
+    guard let cached = model.momentFeedCache else { return false }
+    model.momentFeedCache = nil
+    feed.restore(cached)
+    scrollMemory.offset = cached.scrollOffset
+    restoredOffset = cached.scrollOffset
+    return true
+  }
+  private func resetScroll() {
+    position.scrollTo(y: 0); scrollMemory.offset = nil; restoredOffset = nil
+  }
   private func startFeed() async {
+    resetScroll()
     await feed.start(section: fixtureLaunchTarget == nil ? nil : .comprehensive)
     if PerformanceOptions.scrollPage == "moment" {
       PerformanceRun.log("PERF moment feed items=\(feed.items.count) error=\(feed.error ?? "none")")
@@ -81,7 +111,7 @@ struct M4MomentPage: View {
   private var sectionTabs: some View {
     SegmentedTabs(options: MomentFeedSection.allCases.map { ($0, $0.rawValue) }, selection: Binding(
       get: { feed.section }, set: { section in
-        position.scrollTo(y: 0); scrollMemory.offset = nil; closeComments()
+        resetScroll(); closeComments()
         Task { await feed.select(section: section) }
       }))
   }
@@ -151,10 +181,11 @@ struct M4MomentPage: View {
           } else if feed.loading || feed.hasMore {
             LoadMoreFooter(isLoading: feed.loading, autoLoad: false, hasMore: feed.hasMore, load: loadMore)
           }
+          MomentScrollOffsetApplier(offset: restoredOffset) { restoredOffset = nil }
+            .frame(width: 0, height: 0)
         }.scrollPosition($position)
           .prefetchOnScroll(enabled: feed.hasMore && feed.error == nil && loadMoreTask == nil,
             loadOnEnable: false, load: loadMore)
-          .defaultScrollAnchor(.top)
           .onScrollGeometryChange(for: CGPoint.self) { geometry in
             geometry.contentOffset
           } action: { _, new in
@@ -195,6 +226,33 @@ struct M4MomentPage: View {
     #else
     return nil
     #endif
+  }
+}
+
+/// `ScrollPosition.scrollTo(x:y:)` 在页面刚被重建时会被初始布局覆盖；这里在 SwiftUI
+/// 完成装配后直接把宿主 NSScrollView 放回离开前的偏移。只应用一次。
+private struct MomentScrollOffsetApplier: NSViewRepresentable {
+  let offset: CGPoint?
+  let onApplied: @MainActor () -> Void
+
+  final class Coordinator { var applied = false }
+  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+  func updateNSView(_ view: NSView, context: Context) {
+    guard let offset, !context.coordinator.applied else { return }
+    context.coordinator.applied = true
+    DispatchQueue.main.async {
+      var candidate: NSView? = view
+      while let current = candidate {
+        if let scroll = current as? NSScrollView {
+          scroll.contentView.scroll(to: offset)
+          scroll.reflectScrolledClipView(scroll.contentView)
+          onApplied()
+          return
+        }
+        candidate = current.superview
+      }
+    }
   }
 }
 

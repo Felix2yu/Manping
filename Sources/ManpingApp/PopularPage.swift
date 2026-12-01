@@ -20,10 +20,8 @@ struct PopularPage: View {
     _history = StateObject(wrappedValue: HistoryPageModel(service: model.service, rpc: rpc))
   }
   var body: some View {
-    VStack(spacing: 0) {
-      continueWatching
-      BrowseVideoResults(feed: feed, open: model.open, filtersRecommendations: model.popularTab != .ranking)
-    }
+    BrowseVideoResults(feed: feed, open: model.open, filtersRecommendations: model.popularTab != .ranking,
+      header: AnyView(continueWatching))
       .pageToolbar(title: "首页", refreshing: feed.state.isLoading && !feed.state.items.isEmpty, refresh: { feed.refresh() }) {
         Button { model.playCuratedList() } label: {
           Label("播放精选", systemImage: "play.square.stack")
@@ -80,7 +78,7 @@ struct PopularPage: View {
             }.padding(.vertical, 4)
           }.scrollIndicators(.hidden)
         }
-      }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
+      }.padding(.top, 4).padding(.bottom, 10)
     }
   }
 }

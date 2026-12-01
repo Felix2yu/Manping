@@ -220,12 +220,16 @@ struct BrowseVideoResults: View, Equatable {
   @ObservedObject private var recommendationFilter = RecommendationFilterStore.shared
   let open: (Video) -> Void
   let filtersRecommendations: Bool
+  /// Pinned above the grid inside its scroll view, so it scrolls away with the page (首页的继续观看).
+  let header: AnyView?
   private let feedID: ObjectIdentifier
 
-  init(feed: BrowseFeedModel, open: @escaping (Video) -> Void, filtersRecommendations: Bool = false) {
+  init(feed: BrowseFeedModel, open: @escaping (Video) -> Void, filtersRecommendations: Bool = false,
+    header: AnyView? = nil) {
     _feed = ObservedObject(wrappedValue: feed)
     self.open = open
     self.filtersRecommendations = filtersRecommendations
+    self.header = header
     feedID = ObjectIdentifier(feed)
   }
 
@@ -240,7 +244,10 @@ struct BrowseVideoResults: View, Equatable {
   var body: some View {
     Group {
       if visibleItems.isEmpty && feed.state.isLoading {
-        PageStateView(.loading, title: "正在加载视频…")
+        VStack(spacing: 0) {
+          if let header { header }
+          PageStateView(.loading, title: "正在加载视频…")
+        }
       } else if visibleItems.isEmpty, let error = feed.state.error {
         PageStateView(.error,
           title: "没能加载视频", message: error, icon: "wifi.exclamationmark", actionTitle: "重试"
@@ -254,6 +261,7 @@ struct BrowseVideoResults: View, Equatable {
           }
       } else {
         ScrollView {
+          if let header { header }
           LazyVGrid(
             columns: [GridItem(.adaptive(minimum: Theme.gridMinimum), spacing: Theme.gridSpacing)],
             spacing: Theme.gridSpacing

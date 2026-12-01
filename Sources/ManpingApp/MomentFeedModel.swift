@@ -4,6 +4,33 @@ import SwiftUI
 
 enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehensive = "综合" }
 
+/// 动态页被上层页面替换时的完整现场：列表、游标、缓冲区、互动状态与浏览位置。
+/// 只在内存中保留，随 AppModel 一起释放；不会跨登录身份复用。
+struct MomentFeedSnapshot {
+  var section: MomentFeedSection
+  var selectedUserID: Int64?
+  var items: [RPCDynamic]
+  var users: [RPCDynamicProfile]
+  var readUsers: Set<Int64>
+  var offset = ""
+  var baseline = ""
+  var pendingItems: [(item: RPCDynamic, identity: AuthSnapshot)] = []
+  var knownIDs: Set<String> = []
+  var remoteHasMore = false
+  var hasMore = true
+  var error: String?
+  var mutationError: String?
+  var likedOverrides: [String: Bool] = [:]
+  var likeCounts: [String: Int64] = [:]
+  var stateIdentities: [String: AuthSnapshot] = [:]
+  var identityVersion = 0
+  var viewport: CGSize?
+  var batchSize = 2
+  /// 离开时请求仍在进行（加载中的状态）：回到页面后补一次请求，否则游标会停在半页上。
+  var resumeLoad = false
+  var scrollOffset: CGPoint?
+}
+
 @MainActor final class MomentFeedModel: ObservableObject {
   @Published private(set) var section: MomentFeedSection
   @Published private(set) var selectedUserID: Int64?
@@ -37,8 +64,11 @@ enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehens
   private var observer: Task<Void, Never>?
   private var identity: AuthIdentityEvent?
   private var active = false
+  private var resumeLoad = false
+  private weak var cacheOwner: AppModel?
 
   init(model: AppModel) {
+    cacheOwner = model
     auth = model.service; rpc = try? model.standardRPCService()
     section = MomentFeedSection(rawValue: PerformanceEnvironment.defaults.string(forKey: "moment.lastSection") ?? "") ?? .video
     if let transport = model.libraryRPCTransport {
@@ -60,6 +90,8 @@ enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehens
         if changed {
           let wasActive = self.active
           let hadRows = !self.items.isEmpty || !self.stateIdentities.isEmpty
+          // 身份变化后旧的动态（包括缓存）属于另一个账号，不能返回时原样恢复。
+          self.cacheOwner?.momentFeedCache = nil
           self.reset(clearUsers: true); self.selectedUserID = nil; self.readUsers = []
           self.identityVersion += 1
           if wasActive {
@@ -77,6 +109,8 @@ enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehens
     if let operations { Task { await operations.shutdown() } }
   }
   func suspend() {
+    // 被上层页面盖住或被替换时，正在飞的请求会被取消；记住需要补一次，而不是把列表清空。
+    if flight != nil { resumeLoad = true }
     active = false; requestVersion = UUID()
     flight?.cancel(); flight = nil; loading = false
   }
@@ -88,7 +122,9 @@ enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehens
   }
   func activate() async {
     active = true
-    if items.isEmpty && error == nil && hasMore { await loadNext() }
+    let shouldResume = resumeLoad && error == nil && hasMore
+    resumeLoad = false
+    if (items.isEmpty && error == nil && hasMore) || shouldResume { await loadNext() }
   }
   func updateViewport(_ size: CGSize) {
     guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
@@ -113,8 +149,9 @@ enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehens
   }
   private func reset(clearUsers: Bool) {
     cancel(); items = []; offset = ""; baseline = ""; hasMore = true
-    pendingItems = []; knownIDs = []; remoteHasMore = false
+    pendingItems = []; knownIDs = []; remoteHasMore = false; resumeLoad = false
     error = nil; mutationError = nil; likedOverrides = [:]; likeCounts = [:]
+    cacheOwner?.momentFeedCache = nil
     if clearUsers { users = [] }
   }
   func start(section: MomentFeedSection? = nil) async {
@@ -146,6 +183,44 @@ enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehens
     knownIDs = Set(page.items.map(\.id)); remoteHasMore = page.hasMore
   }
   #endif
+
+  /// 离开动态页前调用：`suspend()` 停掉在飞的请求，其余现场原样打包。
+  func makeSnapshot(scrollOffset: CGPoint?) -> MomentFeedSnapshot {
+    MomentFeedSnapshot(section: section, selectedUserID: selectedUserID, items: items,
+      users: users, readUsers: readUsers, offset: offset, baseline: baseline,
+      pendingItems: pendingItems, knownIDs: knownIDs, remoteHasMore: remoteHasMore,
+      hasMore: hasMore, error: error, mutationError: mutationError,
+      likedOverrides: likedOverrides, likeCounts: likeCounts, stateIdentities: stateIdentities,
+      identityVersion: identityVersion, viewport: viewport, batchSize: batchSize,
+      resumeLoad: resumeLoad, scrollOffset: scrollOffset)
+  }
+
+  /// 返回动态页时直接落回离开前的列表与游标，不触发任何网络请求。
+  func restore(_ snapshot: MomentFeedSnapshot) {
+    cancel()
+    section = snapshot.section
+    selectedUserID = snapshot.selectedUserID
+    items = snapshot.items
+    users = snapshot.users
+    readUsers = snapshot.readUsers
+    offset = snapshot.offset
+    baseline = snapshot.baseline
+    pendingItems = snapshot.pendingItems
+    knownIDs = snapshot.knownIDs
+    remoteHasMore = snapshot.remoteHasMore
+    hasMore = snapshot.hasMore
+    error = snapshot.error
+    mutationError = snapshot.mutationError
+    likedOverrides = snapshot.likedOverrides
+    likeCounts = snapshot.likeCounts
+    stateIdentities = snapshot.stateIdentities
+    identityVersion = snapshot.identityVersion
+    viewport = snapshot.viewport
+    batchSize = snapshot.batchSize
+    resumeLoad = snapshot.resumeLoad
+    active = true
+  }
+
   func refresh() async {
     let refreshUsers = selectedUserID == nil
     reset(clearUsers: refreshUsers); active = true
@@ -153,6 +228,7 @@ enum MomentFeedSection: String, CaseIterable { case video = "视频", comprehens
   }
   func loadNext() async {
     guard active, !loading, hasMore else { return }
+    resumeLoad = false
     let revision = generation; let requestRevision = UUID(); requestVersion = requestRevision
     let offset = self.offset; let baseline = self.baseline
     let section = self.section; let mid = selectedUserID

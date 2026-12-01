@@ -23,6 +23,7 @@ struct M3UserSpacePage: View {
     _library = StateObject(wrappedValue: LibraryModel(model: model))
     _dynamics = StateObject(wrappedValue: M3UserDynamicsModel(model: model))
     _relations = StateObject(wrappedValue: UserRelationsModel(service: model.service))
+    _selection = State(initialValue: SpacePageSelection(tab: SpacePageMemory.read(mid: mid) ?? "主页"))
     if PerformanceOptions.scrollPage == "space" { _selection = State(initialValue: SpacePageSelection(tab: "投稿")) }
     #if DEBUG
     let args = ProcessInfo.processInfo.arguments
@@ -136,7 +137,12 @@ struct M3UserSpacePage: View {
   private var tabs: some View {
     SegmentedTabs(options: [("主页", "主页"), ("投稿", countTitle("投稿", library.overview?.archiveCount ?? profile?.videos)),
       ("合集和系列", countTitle("合集和系列", library.overview?.collectionCount)), ("动态", "动态")], selection: Binding(
-        get: { selection.tab }, set: { selection.tab = $0; selection.selectedCollection = nil }))
+        get: { selection.tab }, set: { selectTab($0) }))
+  }
+  /// Remembers the last tab per UP主 so reopening the page lands where the user left it.
+  private func selectTab(_ tab: String) {
+    selection.tab = tab; selection.selectedCollection = nil
+    SpacePageMemory.save(tab, mid: mid)
   }
   private func countTitle(_ text: String, _ count: Int?) -> String { count.map { "\(text) \($0)" } ?? text }
   private var home: some View {
@@ -151,9 +157,9 @@ struct M3UserSpacePage: View {
       HStack {
         Text("最新投稿").font(Theme.Font.section)
         Spacer()
-        Button("查看全部 \(library.overview?.archiveCount ?? library.total) 个投稿 ›") { selection.tab = "投稿" }.buttonStyle(.plain).foregroundStyle(Theme.accentText(scheme))
+        Button("查看全部 \(library.overview?.archiveCount ?? library.total) 个投稿 ›") { selectTab("投稿") }.buttonStyle(.plain).foregroundStyle(Theme.accentText(scheme))
       }
-      videoGrid(Array(library.entries.prefix(4)))
+      videoGrid(Array(library.entries.prefix(12)))
       readState
     }
   }

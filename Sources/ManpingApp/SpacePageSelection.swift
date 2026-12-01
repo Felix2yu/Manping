@@ -1,6 +1,23 @@
 import Foundation
 import ManpingCore
 
+/// The tab an UP主 page opens on, remembered per user across launches.
+@MainActor enum SpacePageMemory {
+  static let tabs = ["主页", "投稿", "合集和系列", "动态"]
+
+  static func read(mid: Int64) -> String? {
+    guard let tab = PerformanceEnvironment.defaults.string(forKey: key(mid)), tabs.contains(tab) else { return nil }
+    return tab
+  }
+
+  static func save(_ tab: String, mid: Int64) {
+    guard tabs.contains(tab) else { return }
+    PerformanceEnvironment.defaults.set(tab, forKey: key(mid))
+  }
+
+  private static func key(_ mid: Int64) -> String { "space.selectedTab.\(mid)" }
+}
+
 /// Shared by the page and its model checks so search changes one routing context.
 @MainActor struct SpacePageSelection {
   var tab = "主页"
