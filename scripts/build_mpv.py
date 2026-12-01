@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build an isolated, pinned libmpv; never install into or overwrite Homebrew."""
+import argparse
 import hashlib
 import json
 import os
@@ -37,6 +38,13 @@ def fresh_source(archive, work):
     return source
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        '--ffmpeg',
+        help="FFmpeg to build against. Defaults to the SHA-pinned executable in "
+             "Dependencies.lock.json. A CI development build passes the runner's own FFmpeg, "
+             "which cannot match the release machine's pinned closure.")
+    args = parser.parse_args()
     # Keep the caller's DEVELOPER_DIR (CI selects the installed Xcode); only use the standard
     # path when it exists, since self-hosted runners may install Xcode elsewhere.
     if not os.environ.get('DEVELOPER_DIR') and Path('/Applications/Xcode.app/Contents/Developer').is_dir():
@@ -64,9 +72,14 @@ def main():
         run(str(environment / 'bin/pip'), 'install', 'meson==1.10.1', 'ninja==1.11.1.1')
     build_environment = dict(os.environ, PATH=str(environment / 'bin') + os.pathsep + os.environ['PATH'])
     lock = json.loads((ROOT / 'Dependencies.lock.json').read_text())
-    ffmpeg = Path(lock['ffmpegExecutable']['source'])
-    if hashlib.sha256(ffmpeg.read_bytes()).hexdigest() != lock['ffmpegExecutable']['sha256']:
-        raise RuntimeError('Locked FFmpeg executable input SHA mismatch')
+    if args.ffmpeg:
+        ffmpeg = Path(args.ffmpeg).resolve()
+        if not ffmpeg.exists():
+            raise RuntimeError(f'FFmpeg override is missing: {ffmpeg}')
+    else:
+        ffmpeg = Path(lock['ffmpegExecutable']['source'])
+        if hashlib.sha256(ffmpeg.read_bytes()).hexdigest() != lock['ffmpegExecutable']['sha256']:
+            raise RuntimeError('Locked FFmpeg executable input SHA mismatch')
     pkg_config = ffmpeg.parent.parent / 'lib/pkgconfig'
     build_environment['PKG_CONFIG_PATH'] = str(pkg_config) + os.pathsep + build_environment.get('PKG_CONFIG_PATH', '')
     build = ROOT / '.build/mpv-build'

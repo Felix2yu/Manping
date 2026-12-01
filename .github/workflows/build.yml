@@ -43,9 +43,10 @@ jobs:
       - name: Build (Release, arm64)
         run: swift build -c release --arch arm64
 
-  # Downloadable .app. Informational for the overall run: the runner needs the
-  # Homebrew closure locked in Dependencies.lock.json plus the pinned libmpv, and
-  # a machine without them should not turn a successful compile red.
+  # Downloadable .app for trying the current commit. Informational for the overall
+  # run: it installs a Homebrew FFmpeg/mpv closure that cannot match the release
+  # machine's pinned SHAs, so the artifact is a development build, not the Release.
+  # A runner missing those inputs must not turn a successful compile red.
   package:
     name: Package app (artifact)
     needs: macos-build
@@ -64,42 +65,44 @@ jobs:
         uses: actions/cache@v6
         with:
           path: |
-            .build/checkouts
-            .build/repositories
-            .build/artifacts
+            .build/pack/checkouts
+            .build/pack/repositories
+            .build/pack/artifacts
             ~/.swiftpm
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: swiftpm-${{ runner.os }}-
-      - name: Cache pinned libmpv
+          key: swiftpm-pack-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: swiftpm-pack-${{ runner.os }}-
+      - name: Cache Meson/Ninja
         uses: actions/cache@v6
         with:
-          path: |
-            .build/mpv-build
-            .build/mpv-tools
-          key: mpv-${{ runner.os }}-${{ hashFiles('Dependencies.lock.json', 'patches/*.patch', 'scripts/build_mpv.py') }}
-          restore-keys: mpv-${{ runner.os }}-
-      - name: Check packaging inputs
+          path: .build/mpv-tools
+          key: mpv-tools-${{ runner.os }}-${{ hashFiles('scripts/build_mpv.py') }}
+          restore-keys: mpv-tools-${{ runner.os }}-
+      - name: Install packaging dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          missing=0
-          for path in /opt/homebrew/bin/ffmpeg /opt/homebrew/etc/ca-certificates/cert.pem; do
-            if [ ! -e "$path" ]; then
-              echo "::error title=packaging input missing::$path is required by scripts/bundle.py"
-              missing=1
-            fi
-          done
-          exit $missing
-      - name: Ensure pinned libmpv
+          # Dependencies.lock.json pins one release machine's exact Homebrew closure. A hosted
+          # runner cannot reproduce those SHAs, so install the same formula set and build a
+          # development artifact against whatever Homebrew resolves today.
+          formulae=$(python3 - <<'PY'
+          import json
+          lock = json.load(open('Dependencies.lock.json'))
+          print(' '.join(sorted({item['formula'] for item in lock['libraries'] if item.get('formula')})))
+          PY
+          )
+          brew install --quiet $formulae pkgconf
+      - name: Build pinned libmpv
         run: |
-          if [ -f .build/mpv-build/libmpv.2.dylib ] && [ -f .build/mpv-build/MpvBuild.json ]; then
-            echo "Using cached pinned libmpv"
-          else
-            python3 scripts/build_mpv.py
-          fi
-      - name: Package (ad-hoc signed)
+          python3 scripts/build_mpv.py --ffmpeg "$(brew --prefix)/bin/ffmpeg"
+      - name: Package development build (ad-hoc signed)
         env:
           MANPING_SIGN_IDENTITY: "-"
         run: |
+          brew_prefix=$(brew --prefix)
           python3 scripts/bundle.py \
+            --allow-input-drift \
+            --ffmpeg "$brew_prefix/bin/ffmpeg" \
+            --ca-bundle "$brew_prefix/etc/ca-certificates/cert.pem" \
             --output ".build/ci/满屏.app" \
             --scratch-path .build/pack
           ditto -c -k --sequesterRsrc --keepParent \

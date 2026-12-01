@@ -8,6 +8,7 @@ import pathlib
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -159,10 +160,18 @@ def main():
     parser.add_argument('--debug', action='store_true')
     parser.add_argument('--update-lock', action='store_true')
     parser.add_argument('--verify-inputs', action='store_true')
+    parser.add_argument(
+        '--allow-input-drift', action='store_true',
+        help='Package with whatever FFmpeg/mpv closure the machine has instead of verifying it '
+             'against Dependencies.lock.json. For CI development builds only: the artifact is '
+             'not the reproducible Release.')
+    parser.add_argument('--ca-bundle', default='/opt/homebrew/etc/ca-certificates/cert.pem')
     parser.add_argument('--scratch-path', type=pathlib.Path, default=ROOT / '.build' / 'release-bundle-v2')  # v1's XCBuildData build.db was corrupt (disk I/O error)
     parser.add_argument('--output', type=pathlib.Path, default=ROOT / 'dist' / 'release' / APP_NAME)
     parser.add_argument('--replace-release', action='store_true', help='Stage and verify a new canonical Release, retaining the previous one under .build')
     args = parser.parse_args()
+    if args.verify_inputs and args.allow_input_drift:
+        parser.error('--verify-inputs checks the lock and cannot be combined with --allow-input-drift')
     app = args.output.resolve()
     publish = None
     if not args.verify_inputs:
@@ -196,6 +205,8 @@ def main():
     lock_path = ROOT / 'Dependencies.lock.json'
     lock = json.loads(lock_path.read_text())
     if args.update_lock:
+        if args.allow_input_drift:
+            raise RuntimeError('--update-lock cannot be combined with --allow-input-drift')
         previous = {item['source']: item for item in lock['libraries']}
         previous_libraries = {item['library']: item for item in lock['libraries']}
         libraries = []
@@ -217,7 +228,13 @@ def main():
         if cellar_version is not None:
             lock['ffmpeg'] = cellar_version
         lock_path.write_text(json.dumps(lock, indent=2) + '\n')
-    verify_lock(lock, actual, json.loads(mpv_manifest.read_text()), ffmpeg_input)
+    if args.allow_input_drift:
+        # The bundled binaries and BundleManifest.json still record what was actually used;
+        # only the release lock's exact-input guarantee is waived.
+        print('warning: packaging with unverified inputs (development build)', file=sys.stderr)
+        lock = None
+    else:
+        verify_lock(lock, actual, json.loads(mpv_manifest.read_text()), ffmpeg_input)
     if args.verify_inputs:
         print(json.dumps({'libraries': len(lock['libraries']), 'ffmpegInputVerified': True, 'mpvBuildVerified': True}))
         return
@@ -235,8 +252,8 @@ def main():
     ffmpeg = mac / 'ffmpeg'
     shutil.copy2(args.ffmpeg, ffmpeg)
     copy_resource_bundles(bin_dir, resources)
-    ca = pathlib.Path('/opt/homebrew/etc/ca-certificates/cert.pem')
-    if not ca.exists(): raise RuntimeError('CA certificate bundle is missing')
+    ca = pathlib.Path(args.ca_bundle)
+    if not ca.exists(): raise RuntimeError('CA certificate bundle is missing: ' + str(ca))
     shutil.copy2(ca, resources / 'cacert.pem')
     # Layered icon: actool compiles the Icon Composer document into Assets.car plus a flat AppIcon.icns fallback.
     # A failing actool aborts the bundle (check=True); there is no silent fallback to the prebuilt .icns.
@@ -328,7 +345,8 @@ def main():
             'signedSHA256': sha256(binary)})
     shutil.copytree(ROOT/'ThirdPartyNotices',resources/'ThirdPartyNotices',dirs_exist_ok=True)
     shutil.copy2(ROOT/'LICENSE',resources/'LICENSE')
-    if (ROOT/'Dependencies.lock.json').exists(): shutil.copy2(ROOT/'Dependencies.lock.json',resources/'Dependencies.lock.json')
+    if lock is not None and (ROOT/'Dependencies.lock.json').exists():
+        shutil.copy2(ROOT/'Dependencies.lock.json',resources/'Dependencies.lock.json')
     (resources/'DependencyOrigins.json').write_text(json.dumps(origins,indent=2)+'\n')
     generate_sbom(resources / 'SBOM')
     for item in manifest:
