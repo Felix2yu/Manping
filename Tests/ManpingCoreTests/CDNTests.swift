@@ -238,13 +238,13 @@ final class CDNTests: XCTestCase {
     fetcher.failing = [sample.host!]
     // A generous budget: it must leave enough headroom for the first retry to start even on a
     // slow CI runner, while the assertions below stay about invariants, not exact wall-clock counts.
-    let relay = MediaRelay(fetcher: fetcher, chunkSize: 65_536, retryStartBudget: .seconds(3))
+    let relay = MediaRelay(fetcher: fetcher, chunkSize: 65_536, retryStartBudget: .seconds(2))
     try await relay.start()
     defer { relay.stop() }
     relay.setHosts([try XCTUnwrap(CDNHost(sample.host!))])
     let local = try XCTUnwrap(relay.register(sample))
     var request = URLRequest(url: local)
-    request.timeoutInterval = 3
+    request.timeoutInterval = 8
     let clock = ContinuousClock(), started = clock.now
     let (data, response) = try await URLSession.shared.data(for: request)
     XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 502)
