@@ -2,7 +2,7 @@ name: build
 on: [push, pull_request, workflow_dispatch]
 jobs:
   portable-core:
-    # AppKit, Metal, mpv and the full macOS suite require build-and-test below.
+    # AppKit, Metal, mpv and the full macOS suite require the macOS jobs below.
     runs-on: ubuntu-latest
     container: swift:6.4@sha256:e0f67c4120502628d4ced5058df25d334332e21501ae1a0797fd0c0a96486e79
     timeout-minutes: 10
@@ -12,7 +12,34 @@ jobs:
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
       - name: Portable Swift core tests (Release, offline)
         run: python3 scripts/portable_core_check.py
-  build-and-test:
+
+  # Keep compilation separate from the test run: a flaky CDN-dependent test
+  # must not mark a successful build as failed.
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest installed Xcode
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/checkouts
+            .build/repositories
+            .build/artifacts
+            ~/.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: swiftpm-${{ runner.os }}-
+      - name: Build
+        run: swift build
+
+  test:
+    needs: build
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
@@ -22,10 +49,26 @@ jobs:
           xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
           sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
-      - name: Build
-        run: swift build
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/checkouts
+            .build/repositories
+            .build/artifacts
+            ~/.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: swiftpm-${{ runner.os }}-
       - name: Swift tests (Core and App; offline fixtures only)
-        run: swift test
+        # Dependencies come from the cache restored above; skip-update keeps
+        # this run from reaching out to the network again.
+        run: swift test --skip-update
+
+  script-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
       - name: Script tests
         run: |
           python3 scripts/diagnostic_checks_test.py

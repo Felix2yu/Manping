@@ -1,0 +1,66 @@
+# 由 Felix2yu/.github/preset/dependabot.yml 生成 —— 升级时整份覆盖
+# 设计理由见 Felix2yu/.github/docs/dependabot.md
+
+version: 2
+updates:
+  - package-ecosystem: "swift"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "friday"
+      time: "00:00"
+      timezone: "Asia/Shanghai"
+    # 默认只有 5，达到上限后会「静默停止」提新 PR 且不报错；10 容纳分组后的峰值
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "build"
+      prefix-development: "chore"
+      include: "scope"
+    labels:
+      - "dependencies"
+    # patch / minor 合成一个 PR（否则每周十几个 PR，没人看得完）；
+    # major 单独成组：它要读 changelog，不能混在一堆 patch 里顺手合掉
+    groups:
+      swift-minor-patch:
+        patterns: ["*"]
+        update-types: ["patch", "minor"]
+      swift-major:
+        patterns: ["*"]
+        update-types: ["major"]
+
+  # ── README 动画 Remotion（仅文档媒体，不参与 App 构建）──────────────
+  - package-ecosystem: "npm"
+    directory: "/docs/media/remotion"
+    schedule:
+      interval: "weekly"
+      day: "friday"
+      time: "00:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "build"
+      prefix-development: "chore"
+      include: "scope"
+    labels:
+      - "dependencies"
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: ["patch", "minor"]
+      npm-major:
+        patterns: ["*"]
+        update-types: ["major"]
+
+  # ── GitHub Actions ──────────────────────────────────────────────────
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "friday"
+      time: "00:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+    labels:
+      - "dependencies"
