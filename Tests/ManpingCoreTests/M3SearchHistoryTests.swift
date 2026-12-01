@@ -107,7 +107,7 @@ final class M3SearchHistoryTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(fields(requests[0])["limit"], "30")
     XCTAssertEqual(fields(requests[0])["csrf"], "")
     XCTAssertNil(fields(requests[0])["access_key"])
-    XCTAssertEqual(fields(requests[1])["access_key"], "fixture-search-history")
+    XCTAssertNil(fields(requests[1])["access_key"])
     XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil })
     XCTAssertNotNil(fields(requests[0])["sign"])
   }

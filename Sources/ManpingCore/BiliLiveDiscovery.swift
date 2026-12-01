@@ -53,7 +53,8 @@ public struct LiveFeedPage: Sendable {
 
 // Exact BiliKernel 22fdf8ca LiveDiscoveryService/Client. Swift's page parameter
 // is the actual HTTP page (one-based), rather than the SDK's prior-page offset.
-// All three routes use App signing and optional access_key, without cookies.
+// All three routes use the unified web identity: web appkey signing, login cookies when
+// authenticated, and no App access_key.
 extension BiliService {
   public func livePartitions(expectedIdentity: AuthSnapshot? = nil) async throws -> [LivePartition] {
     let identity = expectedIdentity ?? authSnapshot()

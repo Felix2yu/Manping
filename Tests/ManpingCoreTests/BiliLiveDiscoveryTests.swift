@@ -58,7 +58,7 @@ private func liveService(_ transport: LiveDiscoveryTransport, authenticated: Boo
 }
 
 final class BiliLiveDiscoveryTests: XCTestCase, @unchecked Sendable {
-  func testAreasUseOptionalAppTokenAndNeverCookies() async throws {
+  func testAreasUseWebCookiesWhenAuthenticated() async throws {
     for authenticated in [false, true] {
       let transport = LiveDiscoveryTransport(); let service = try await liveService(transport, authenticated: authenticated)
       let areas = try await service.livePartitions()
@@ -69,10 +69,10 @@ final class BiliLiveDiscoveryTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual(request.url?.host, "api.live.bilibili.com")
       XCTAssertEqual(request.url?.path, "/xlive/app-interface/v2/index/getAreaList")
       XCTAssertEqual(request.httpMethod, "GET"); XCTAssertNil(request.httpBody)
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+      XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie") == nil, !authenticated)
       let fields = liveFields(request)
       XCTAssertEqual(fields["appkey"], "aa1e74ee4874176e"); XCTAssertNotNil(fields["sign"])
-      XCTAssertEqual(fields["access_key"], authenticated ? "live-fixture-token" : nil)
+      XCTAssertNil(fields["access_key"])
       XCTAssertNil(fields["w_rid"]); XCTAssertNil(fields["csrf"])
     }
   }
@@ -95,8 +95,9 @@ final class BiliLiveDiscoveryTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(fields["device"], "phone"); XCTAssertNil(fields["sort_type"])
     XCTAssertEqual(liveFields(requests[1])["page"], "2")
     XCTAssertEqual(liveFields(requests[1])["sort_type"], "online")
-    XCTAssertEqual(liveFields(requests[1])["access_key"], "live-fixture-token")
-    XCTAssertNil(requests[1].value(forHTTPHeaderField: "Cookie"))
+    XCTAssertNil(liveFields(requests[1])["access_key"])
+    XCTAssertTrue(
+      requests[1].value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=live-fixture-session") == true)
   }
   func testFeedSeparatesFollowAndSmallCardsWithAnonymousLoginEvent() async throws {
     for authenticated in [false, true] {
@@ -112,8 +113,8 @@ final class BiliLiveDiscoveryTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual(fields["page"], "1"); XCTAssertEqual(fields["relation_page"], "1")
       XCTAssertEqual(fields["scale"], "2"); XCTAssertEqual(fields["device"], "phone")
       XCTAssertEqual(fields["login_event"], authenticated ? "2" : "1")
-      XCTAssertEqual(fields["access_key"], authenticated ? "live-fixture-token" : nil)
-      XCTAssertNotNil(fields["sign"]); XCTAssertNil(requests[0].value(forHTTPHeaderField: "Cookie"))
+      XCTAssertNil(fields["access_key"])
+      XCTAssertNotNil(fields["sign"]); XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Cookie") == nil, !authenticated)
     }
   }
   func testEmptyPagesEndPagingWithoutFabricatedCursor() async throws {

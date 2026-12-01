@@ -130,7 +130,9 @@ final class M6MessageTests: XCTestCase, @unchecked Sendable {
     let notify = try XCTUnwrap(requests.first { $0.url?.path == "/x/msgfeed/reply" })
     XCTAssertEqual(messageFields(notify)["id"], "9")
     XCTAssertEqual(messageFields(notify)["reply_time"], "100")
-    XCTAssertEqual(messageFields(notify)["access_key"], "fixture-message-access")
+    XCTAssertNil(messageFields(notify)["access_key"])
+    XCTAssertTrue(
+      notify.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-message-cookie") == true)
     let history = try XCTUnwrap(requests.first { $0.url?.path == "/svr_sync/v1/svr_sync/fetch_session_msgs" })
     XCTAssertEqual(messageFields(history)["begin_seqno"], "100")
     XCTAssertEqual(messageFields(history)["size"], "100")

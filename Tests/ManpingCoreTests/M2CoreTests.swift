@@ -629,7 +629,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     }
   }
 
-  func testSeasonContentsIsTheOnlySignedCookieRouteAndKeepsRequestedOwner() async throws {
+  func testLibraryReadRoutesUseWebCookiesAndKeepRequestedOwner() async throws {
     let cookie = HTTPCookie(properties: [.domain: ".bilibili.com", .path: "/", .name: "SESSDATA", .value: "fixture-cookie"])!
     let transport = M2Transport([.init(#"{"code":0,"data":{"marker":1}}"#), .init(#"{"code":0,"data":{"marker":1}}"#)])
     let service = BiliService(transport: transport, credentials: M2Store(token: m2Token, cookies: [cookie]))
@@ -638,13 +638,15 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     _ = try await service.m2ReadRoute(.libraryContents)
     let requests = await transport.requests
     XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Cookie"), "SESSDATA=fixture-cookie")
-    XCTAssertNil(requests[1].value(forHTTPHeaderField: "Cookie"))
+    XCTAssertTrue(
+      requests[1].value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-cookie") == true)
     XCTAssertEqual(m2Fields(requests[0])["mid"], "999")
-    XCTAssertEqual(m2Fields(requests[0])["access_key"], "fixture-access")
+    XCTAssertNil(m2Fields(requests[0])["access_key"])
+    XCTAssertNil(m2Fields(requests[1])["access_key"])
     XCTAssertNotNil(m2Fields(requests[0])["sign"])
   }
 
-  func testLibraryClosedRoutesBindIdentityWithoutCookies() async throws {
+  func testLibraryClosedRoutesUseWebSigningWithoutAppAccessKey() async throws {
     let routes: [BiliAppRoute] = [.followGroups, .followGroupUsers, .followers, .libraryGallery,
       .libraryFolders, .libraryContents, .viewLater, .favoriteBangumi, .favoriteCinema]
     let transport = M2Transport(routes.map { route in
@@ -664,9 +666,8 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual(request.url?.host, "api.bilibili.com")
       XCTAssertEqual(request.url?.path, URL(string: route.url)?.path)
       XCTAssertEqual(request.httpMethod, "GET")
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
       let fields = m2Fields(request)
-      XCTAssertEqual(fields["access_key"], "fixture-access")
+      XCTAssertNil(fields["access_key"])
       XCTAssertNotNil(fields["sign"])
       if route == .followGroupUsers { XCTAssertEqual(fields["mid"], "123") }
       if route == .libraryGallery || route == .libraryFolders { XCTAssertEqual(fields["up_mid"], "123") }

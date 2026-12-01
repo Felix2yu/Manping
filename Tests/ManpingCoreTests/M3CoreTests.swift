@@ -164,7 +164,7 @@ final class M3CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(m3Fields(requests[1])["tagid"], "0")
     XCTAssertEqual(m3Fields(requests[2])["vmid"], "456")
     for request in requests {
-      XCTAssertEqual(m3Fields(request)["access_key"], "fixture-m3")
+      XCTAssertNil(m3Fields(request)["access_key"])
       XCTAssertNotNil(m3Fields(request)["sign"]); XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
     }
   }
@@ -183,7 +183,7 @@ final class M3CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertNotNil(m3Fields(collected)["w_rid"]); XCTAssertNil(m3Fields(collected)["access_key"])
     let last = try XCTUnwrap(requests.last)
     XCTAssertEqual(m3Fields(last)["season_id"], "22"); XCTAssertEqual(m3Fields(last)["page_size"], "30")
-    XCTAssertEqual(m3Fields(last)["access_key"], "fixture-m3")
+    XCTAssertNil(m3Fields(last)["access_key"])
     XCTAssertNotNil(m3Fields(last)["sign"])
   }
   func testPGCResultEnvelopeAndStatus() async throws {

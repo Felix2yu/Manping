@@ -140,7 +140,7 @@ final class M5PGCTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(fields(requests[0])["autoplay"], "0"); XCTAssertEqual(fields(requests[0])["ep_id"], "111")
     let request = requests[1]; let form = fields(request)
     XCTAssertEqual(form["appkey"], "aa1e74ee4874176e"); XCTAssertEqual(form["platform"], "web"); XCTAssertEqual(form["ts"], "1000000")
-    XCTAssertNil(form["mobi_app"]); XCTAssertEqual(form["access_key"], "fixture-pgc")
+    XCTAssertNil(form["mobi_app"]); XCTAssertNil(form["access_key"])
     XCTAssertEqual(form["cid"], "456"); XCTAssertEqual(form["ep_id"], "111"); XCTAssertEqual(form["season_type"], "1")
     XCTAssertEqual(form["fnval"], "4048"); XCTAssertEqual(form["module"], "bangumi")
     XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))

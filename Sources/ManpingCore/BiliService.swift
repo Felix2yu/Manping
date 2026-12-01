@@ -733,10 +733,14 @@ public actor BiliService {
         fields["access_key"] = nil
       }
       // Every REST call is signed with the web appkey, with no `mobi_app=iphone` or
-      // `platform=ios`, which removes the previous "App form identity" footprint.
+      // `platform=ios`, which removes the previous "App form identity" footprint. A web
+      // appkey never authenticates with the App access_key: the App token comes from the
+      // App appKey (`27eb53fc9058f8c3`), so pairing it with the web appkey is rejected as
+      // `-663 鉴权失败`. Web identity authenticates reads through the login cookies below,
+      // never through an access_key.
       let form = AppForm.webAuthorized(
         fields, timestampMilliseconds: Int64(now().timeIntervalSince1970 * 1000),
-        accessKey: route.isMutation ? nil : token?.accessToken)
+        accessKey: nil)
       var url = URLComponents(string: route.url)!
       if !route.isMutation { url.percentEncodedQuery = String(decoding: form, as: UTF8.self) }
       var request = request(url.url!)
@@ -750,8 +754,7 @@ public actor BiliService {
       try beforeSend()
       let response = try await send(
         request, epoch: epoch,
-        useCookies: route.isMutation || [.librarySeasonContents, .curated, .pgcPlayback]
-          .contains(route),
+        useCookies: true,
         receiveCookies: false,
         beforeSend: beforeSend)
       try checkIdentity(revision, epoch: epoch)
@@ -1161,11 +1164,10 @@ public actor BiliService {
     throw AuthFailure.needsLogin
   }
   public func appRESTParameters(_ fields: [String: String]) async throws -> Data {
-    let token = try await ensureAppToken()
-    // Web identity for callers building their own REST query (no App form).
+    // Web identity for callers building their own REST query (no App form, no App access_key).
     return AppForm.webAuthorized(
       fields, timestampMilliseconds: Int64(now().timeIntervalSince1970 * 1000),
-      accessKey: token.accessToken)
+      accessKey: nil)
   }
   public func accountName() async throws -> String {
     try await json("/x/web-interface/nav")["uname"] as? String ?? "已登录"

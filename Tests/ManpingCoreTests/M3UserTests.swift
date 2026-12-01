@@ -73,9 +73,10 @@ final class M3UserTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(request.url?.path, "/x/relation")
     XCTAssertEqual(request.httpMethod, "GET")
     XCTAssertNil(request.httpBody)
-    XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+    XCTAssertTrue(
+      request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-user-session") == true)
     XCTAssertEqual(m3UserFields(request)["fid"], "456")
-    XCTAssertEqual(m3UserFields(request)["access_key"], "fixture-user-access")
+    XCTAssertNil(m3UserFields(request)["access_key"])
     XCTAssertNotNil(m3UserFields(request)["sign"])
     XCTAssertTrue(BiliAppRoute.relationship.requiresToken)
     XCTAssertFalse(BiliAppRoute.relationship.isMutation)

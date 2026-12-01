@@ -849,13 +849,13 @@ final class AuthTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(requests[0].httpMethod, "GET")
     XCTAssertEqual(requests[0].value(forHTTPHeaderField: "User-Agent"), BiliService.sharedUserAgent)
     XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Referer"), BiliService.webReferer)
+    XCTAssertTrue(
+      requests[0].value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-A") == true,
+      "web reads authenticate through login cookies, not an App access_key")
     XCTAssertNil(
-      requests[0].value(forHTTPHeaderField: "Cookie"),
-      "ordinary reads use the signed form, not Web cookies")
-    XCTAssertEqual(
       URLComponents(url: requests[0].url!, resolvingAgainstBaseURL: false)!.queryItems?.first {
         $0.name == "access_key"
-      }?.value, "fixture-access")
+      })
     // App form identity must be gone: web appkey, no mobi_app/platform=ios.
     XCTAssertEqual(
       URLComponents(url: requests[0].url!, resolvingAgainstBaseURL: false)!.queryItems?.first {
