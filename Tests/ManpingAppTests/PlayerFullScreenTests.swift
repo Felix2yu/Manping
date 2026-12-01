@@ -19,19 +19,25 @@ final class PlayerFullScreenTests: XCTestCase {
   @MainActor func testDetachedWindowKeepsOneFullSizePlayerSurfaceAcrossResizes() throws {
     _ = NSApplication.shared
     let coordinator = M7PlaybackWindowCoordinator(savesFrame: false)
-    let content = NSView(frame: CGRect(origin: .zero, size: M7PlaybackWindowCoordinator.defaultSize))
+    // The window is created at defaultSize, but macOS clamps it to the visible screen. Size the
+    // assertions to whatever the screen can actually host so they stay stable on small CI displays.
+    let visible = NSScreen.main?.visibleFrame.size ?? M7PlaybackWindowCoordinator.defaultSize
+    let surfaceSize = NSSize(width: min(M7PlaybackWindowCoordinator.defaultSize.width, visible.width),
+      height: min(M7PlaybackWindowCoordinator.defaultSize.height, visible.height))
+    let wide = NSSize(width: min(wideSize.width, visible.width), height: min(wideSize.height, visible.height))
+    let content = NSView(frame: CGRect(origin: .zero, size: surfaceSize))
     var closeCalls = 0
     coordinator.present(content: content, mainWindow: nil, displayMode: nil) {
       closeCalls += 1
     }
     let window = try XCTUnwrap(coordinator.window)
     XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
-    XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, M7PlaybackWindowCoordinator.defaultSize)
+    XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, surfaceSize)
     XCTAssertEqual(window.minSize, M7PlaybackWindowCoordinator.minimumSize)
     XCTAssertEqual(window.backgroundColor, Theme.stageNSColor)
     XCTAssertTrue(window.contentView === content)
 
-    for size in [M7PlaybackWindowCoordinator.minimumSize, NSSize(width: 960, height: 540), wideSize] {
+    for size in [M7PlaybackWindowCoordinator.minimumSize, NSSize(width: 960, height: 540), wide] {
       window.setContentSize(size)
       XCTAssertTrue(window.contentView === content, "resizing must not create a second player owner")
     }
