@@ -26,6 +26,17 @@ from resource_bundles import copy_resource_bundles
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
+def use_selected_xcode():
+    """Keep the caller's DEVELOPER_DIR (CI selects the installed Xcode), falling back to the
+    standard path only when it exists. A missing /Applications/Xcode.app must not break
+    toolchains that live elsewhere on a self-hosted runner."""
+    if os.environ.get('DEVELOPER_DIR'):
+        return
+    standard = pathlib.Path('/Applications/Xcode.app/Contents/Developer')
+    if standard.is_dir():
+        os.environ['DEVELOPER_DIR'] = str(standard)
+
+
 def signing_args():
     """codesign arguments for a stable identity, so Keychain approvals survive updates.
 
@@ -168,7 +179,7 @@ def main():
             app = ROOT / '.build' / 'release-stage' / uuid.uuid4().hex / APP_NAME
         elif app.exists() or (app.parent / 'BundleManifest.json').exists():
             raise RuntimeError('Release output already exists; use --replace-release or a new directory under dist/release')
-    os.environ['DEVELOPER_DIR'] = '/Applications/Xcode.app/Contents/Developer'
+    use_selected_xcode()
     mpv = pathlib.Path(args.mpv).resolve()
     ffmpeg_input = pathlib.Path(args.ffmpeg).resolve()
     if not mpv.exists(): raise RuntimeError('Pinned mpv is missing; run python3 scripts/build_mpv.py')

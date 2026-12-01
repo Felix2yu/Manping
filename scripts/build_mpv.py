@@ -37,7 +37,10 @@ def fresh_source(archive, work):
     return source
 
 def main():
-    os.environ['DEVELOPER_DIR'] = '/Applications/Xcode.app/Contents/Developer'
+    # Keep the caller's DEVELOPER_DIR (CI selects the installed Xcode); only use the standard
+    # path when it exists, since self-hosted runners may install Xcode elsewhere.
+    if not os.environ.get('DEVELOPER_DIR') and Path('/Applications/Xcode.app/Contents/Developer').is_dir():
+        os.environ['DEVELOPER_DIR'] = '/Applications/Xcode.app/Contents/Developer'
     work = ROOT / '.build/mpv-source'
     work.mkdir(parents=True, exist_ok=True)
     archive = work / f'mpv-v{VERSION}.tar.gz'

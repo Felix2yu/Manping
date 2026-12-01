@@ -1,14 +1,30 @@
 name: privacy
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: privacy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   privacy:
+    name: No personal data
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          # Check submitted commits, not GitHub's temporary PR merge identity.
-          # The build workflow still tests the merge result.
+          # Check the submitted commits, not GitHub's temporary PR merge identity.
+          # GitHub's own merge/revert commits use noreply@github.com, which the
+          # script accepts; a contributor's real address still fails the job.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: No personal data in tracked files or commit authors
         run: python3 scripts/privacy_check.py --authors

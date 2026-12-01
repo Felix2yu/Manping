@@ -33,6 +33,10 @@ PATTERNS = {
 VERBATIM = ('ThirdPartyNotices/Libraries/',)
 ALLOWED_EMAILS = re.compile(r'noreply|@example\.|\.invalid$|@users\.noreply\.github\.com|licensing@|@fsf\.org|@gnu\.org'
                             r'|^(user|pass|password|name)@', re.I)
+# Commits GitHub writes itself (merge commits, reverts, Dependabot) use noreply@github.com or
+# …@users.noreply.github.com. Neither carries a personal address, so a push to main must not
+# fail just because GitHub merged the pull request.
+GITHUB_AUTHOR = re.compile(r'^(?:noreply@github\.com|[^@\s]+@users\.noreply\.github\.com)$', re.I)
 # "Chrome/131.0.0.0" and similar browser versions have the IPv4 shape.
 UA_VERSION = re.compile(r'(?:Chrome|Chromium|Safari|Version|Firefox|FxiOS|CriOS|Edg|OPR|AppleWebKit)/$', re.I)
 
@@ -143,7 +147,7 @@ def main():
     if args.authors:
         for author in subprocess.run(['git', 'log', '--format=%ae%n%ce'], cwd=ROOT, capture_output=True, text=True,
                                      check=True).stdout.split():
-            if 'users.noreply.github.com' not in author:
+            if not GITHUB_AUTHOR.fullmatch(author):
                 problems.append(f'git author/committer is not a noreply address: {shown(author)}')
                 break
     for problem in problems:
