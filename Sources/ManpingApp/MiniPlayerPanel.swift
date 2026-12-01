@@ -53,7 +53,6 @@ import SwiftUI
     panel.onKey = onKey
     panel.onMoveEnded = { [weak self] free in self?.moveEnded(free: free) }
     panel.onResizeEnded = { [weak self] in self?.finishResize() }
-    panel.onResizeRequest = { [weak self] width in self?.resize(toWidth: width) }
     panel.contentView = MiniPlayerContainer(content: content, radius: Self.cornerRadius)
     self.panel = panel
     let frame = initialFrame(ratio: ratio)
@@ -80,7 +79,7 @@ import SwiftUI
     guard let panel else { return }
     save(panel.frame)
     panel.delegate = nil
-    panel.onKey = nil; panel.onMoveEnded = nil; panel.onResizeEnded = nil; panel.onResizeRequest = nil
+    panel.onKey = nil; panel.onMoveEnded = nil; panel.onResizeEnded = nil
     panel.contentView = nil
     panel.orderOut(nil)
     self.panel = nil
@@ -134,7 +133,9 @@ import SwiftUI
     panel.contentMaxSize = MiniPlayerLayout.size(aspect: ratio, boxWidth: Self.widths.upperBound, screen: bounds)
   }
 
-  private func resize(toWidth width: CGFloat) {
+  /// 小/中/大 preset from the mini window's content. Called straight from the buttons (through
+  /// `AppModel.resizeMiniPlayer(width:)`), so it never depends on finding the hosting window.
+  func resize(toWidth width: CGFloat) {
     guard let panel else { return }
     let ratio = MiniPlayerLayout.aspect(panel.contentAspectRatio.width / panel.contentAspectRatio.height)
     let frame = panel.frame
@@ -406,7 +407,6 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
   var onKey: ((MiniPlayerCoordinator.Key) -> Void)?
   var onMoveEnded: ((Bool) -> Void)?
   var onResizeEnded: (() -> Void)?
-  var onResizeRequest: ((CGFloat) -> Void)?
   private(set) var isResizing = false
   private var dragPoll: Timer?
   var danmakuFit: DanmakuFit { .miniPlayer }
@@ -527,35 +527,12 @@ private final class MiniPlayerContainer: NSView {
 /// grip resizes it without changing the video's aspect ratio.
 struct MiniPlayerContent: View {
   @ObservedObject var model: AppModel
-  @State private var panel: MiniPlayerPanel?
   var body: some View {
-    MiniPlayerStage(model: model, player: model.player, resize: { panel?.onResizeRequest?($0) })
+    MiniPlayerStage(model: model, player: model.player, resize: { model.resizeMiniPlayer(width: $0) })
       .id(ObjectIdentifier(model.player))
       .environment(\.colorScheme, .dark)
       .tint(Theme.accent)
-      .background { MiniPlayerPanelReader { panel = $0 } }
   }
-}
-
-/// Bridges SwiftUI's preset buttons back to the hosting panel without changing AppModel's
-/// present/toggle contract or making the panel a global singleton.
-private struct MiniPlayerPanelReader: NSViewRepresentable {
-  let onPanel: (MiniPlayerPanel?) -> Void
-  func makeNSView(context: Context) -> MiniPlayerPanelReaderView { MiniPlayerPanelReaderView(frame: .zero) }
-  func updateNSView(_ view: MiniPlayerPanelReaderView, context: Context) {
-    view.onPanel = onPanel
-    if view.observedWindow !== view.window {
-      view.observedWindow = view.window
-      view.onPanel(view.window as? MiniPlayerPanel)
-    }
-  }
-}
-
-private final class MiniPlayerPanelReaderView: NSView {
-  var onPanel: (MiniPlayerPanel?) -> Void = { _ in }
-  weak var observedWindow: NSWindow?
-  override init(frame: NSRect) { super.init(frame: frame) }
-  required init?(coder: NSCoder) { fatalError() }
 }
 
 private struct MiniPlayerStage: View {
@@ -575,19 +552,25 @@ private struct MiniPlayerStage: View {
     if let episode = model.pgcPlayback?.episode { return Double(episode.duration) }
     return Double(model.videoDetails?.video.duration ?? 0)
   }
+  private var title: String {
+    if let live { return live.room?.title ?? "" }
+    return model.pgcPlayback?.episode?.title ?? model.videoDetails?.video.title ?? model.selected?.title ?? ""
+  }
   private var shown: Bool { chrome.visible || chrome.pinned || MiniPlayerCoordinator.debugHover }
 
   var body: some View {
     ZStack {
       Color.black
-      PlayerSurface(model: player)
+      // 听视频: mpv stops decoding video (`vid=no`); hiding the surface also hides the danmaku
+      // layer and any last decoded frame, so nothing of the video is left in the mini window.
+      PlayerSurface(model: player).opacity(player.audioOnly ? 0 : 1)
       if showsCover {
         // In an overlay the filled cover cannot grow the stack past the panel (which would push
         // the top buttons and the progress line out of view).
         Color.clear.overlay { CachedImage(url: cover).aspectRatio(contentMode: .fill) }
           .clipped().allowsHitTesting(false)
       } else if player.audioOnly {
-        AudioOnlyBackdrop(cover: cover, title: "")
+        AudioOnlyBackdrop(cover: cover, title: title, compact: true)
       }
       MiniPlayerMouseArea(
         hover: { inside in inside ? chrome.pointerActivity() : chrome.pointerLeft() },
@@ -627,6 +610,7 @@ private struct MiniPlayerStage: View {
       chrome.activity()
     }
     .onChange(of: player.commentsEnabled) { _, _ in chrome.activity() }
+    .onChange(of: player.audioOnly) { _, _ in chrome.activity() }
     .onDisappear { chrome.stop() }
     #if DEBUG
     .modifier(DemoMiniHooks(chrome: chrome))
@@ -655,6 +639,16 @@ private struct MiniPlayerStage: View {
             }
             if let live { LiveBadge(status: live.room?.status ?? .live).padding(.leading, 2) }
             Spacer(minLength: 0)
+            // 听视频: audio only, the picture and danmaku stay out of the mini window. Live rooms
+            // have no audio-only mode (the main controls hide it there too).
+            if live == nil {
+              Button { chrome.activity(); player.setAudioOnly(!player.audioOnly) } label: {
+                Image(systemName: "headphones")
+              }.buttonStyle(MiniGlassButtonStyle(active: player.audioOnly))
+                .help(player.audioOnly ? "恢复画面" : "听视频（只听声音）")
+                .accessibilityLabel(player.audioOnly ? "恢复画面" : "听视频")
+                .accessibilityValue(player.audioOnly ? "开" : "关")
+            }
             Button { player.commentsEnabled.toggle() } label: {
               DanmakuSymbol().fill(.foreground).frame(width: 15, height: 15)
             }.buttonStyle(MiniGlassButtonStyle(active: player.commentsEnabled))

@@ -562,23 +562,26 @@ struct DanmakuDensityCurve: Shape {
 struct AudioOnlyBackdrop: View {
   let cover: URL?
   let title: String
+  /// The mini window is a few hundred points tall: one smaller cover and a single title line.
+  var compact = false
   var body: some View {
     ZStack {
       Color.black
       GeometryReader { geometry in
         CachedImage(url: cover).frame(width: geometry.size.width, height: geometry.size.height)
-          .blur(radius: 40).opacity(0.45)
+          .blur(radius: compact ? 24 : 40).opacity(0.45)
       }
-      VStack(spacing: 14) {
-        VideoCoverImage(url: cover).frame(maxWidth: 360)
-          .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+      VStack(spacing: compact ? 8 : 14) {
+        VideoCoverImage(url: cover).frame(maxWidth: compact ? 120 : 360)
+          .shadow(color: .black.opacity(0.5), radius: compact ? 10 : 18, y: compact ? 4 : 8)
         Label("只听声音", systemImage: "headphones").font(Theme.Font.caption.weight(.semibold))
           .foregroundStyle(.white.opacity(0.8))
         if !title.isEmpty {
-          Text(title).font(Theme.Font.body).foregroundStyle(.white.opacity(0.9)).lineLimit(2)
-            .multilineTextAlignment(.center).frame(maxWidth: 420)
+          Text(title).font(compact ? Theme.Font.caption : Theme.Font.body)
+            .foregroundStyle(.white.opacity(0.9)).lineLimit(compact ? 1 : 2)
+            .multilineTextAlignment(.center).frame(maxWidth: compact ? 220 : 420)
         }
-      }.padding(24)
+      }.padding(compact ? 12 : 24)
     }
     // The blur samples beyond its frame; keep it inside the player.
     .clipped()

@@ -2737,6 +2737,12 @@ import WebKit
       }
     }
   }
+  /// 小/中/大 preset in the mini window: the content calls this directly instead of looking the
+  /// hosting window up, so the buttons keep working whatever SwiftUI's update order.
+  func resizeMiniPlayer(width: CGFloat) {
+    guard compactPlayer else { return }
+    miniPlayer.resize(toWidth: width)
+  }
   /// Closes the mini window. Its surface goes first, so the page that takes the picture back
   /// creates the only one.
   func closeMiniPlayer(activateMain: Bool) {
