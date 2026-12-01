@@ -28,29 +28,6 @@ updates:
         patterns: ["*"]
         update-types: ["major"]
 
-  # ── README 动画 Remotion（仅文档媒体，不参与 App 构建）──────────────
-  - package-ecosystem: "npm"
-    directory: "/docs/media/remotion"
-    schedule:
-      interval: "weekly"
-      day: "friday"
-      time: "00:00"
-      timezone: "Asia/Shanghai"
-    open-pull-requests-limit: 10
-    commit-message:
-      prefix: "build"
-      prefix-development: "chore"
-      include: "scope"
-    labels:
-      - "dependencies"
-    groups:
-      npm-minor-patch:
-        patterns: ["*"]
-        update-types: ["patch", "minor"]
-      npm-major:
-        patterns: ["*"]
-        update-types: ["major"]
-
   # ── GitHub Actions ──────────────────────────────────────────────────
   - package-ecosystem: "github-actions"
     directory: "/"

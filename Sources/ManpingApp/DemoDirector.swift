@@ -11,8 +11,8 @@ import SwiftUI
 /// navigates, opens panels and the mini window, and sets the hover states the pointer would cause
 /// (through `DemoStage.signals`, never through synthetic mouse or keyboard events). Every step is
 /// written to `MANPING_DEMO_OUT/events.json` with its time and the screen position of what it
-/// points at, so the composition can draw the pointer, clicks and captions over the recording
-/// (docs/media/record.swift). `MANPING_DEMO_MEDIA` is a local video file played instead of the
+/// points at, so the demo recorder can draw the pointer, clicks and captions over the recording.
+/// `MANPING_DEMO_MEDIA` is a local video file played instead of the
 /// samples' still covers, with synthetic danmaku. Nothing here exists in Release builds.
 enum DemoConfig {
   static let environment = ProcessInfo.processInfo.environment
@@ -20,7 +20,7 @@ enum DemoConfig {
   static let output: URL? = environment["MANPING_DEMO_OUT"].map { URL(fileURLWithPath: $0, isDirectory: true) }
   static let media: URL? = environment["MANPING_DEMO_MEDIA"].map { URL(fileURLWithPath: $0) }
     .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-  /// `MANPING_DEMO_ASSETS` (docs/media/fetch_assets.py): CC0 photos the samples' covers and avatars
+  /// `MANPING_DEMO_ASSETS` (see docs/media/assets.json): CC0 photos the samples' covers and avatars
   /// show instead of their drawn placeholders, `covers/<n>.jpg` and `avatars/<n>.jpg`.
   static let assets: URL? = environment["MANPING_DEMO_ASSETS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
   @MainActor private static var photos: [String: NSImage] = [:]

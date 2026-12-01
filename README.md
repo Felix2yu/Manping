@@ -230,7 +230,6 @@ python3 scripts/live_check.py --fixture          # 用离线样本逐页截图�
 python3 scripts/privacy_check.py --app "dist/release/满屏.app"   # 发布前检查个人数据与凭据
 python3 scripts/collect_licenses.py              # 依赖变化后重新收集随附库的许可全文
 python3 scripts/make_app_icon.py                 # 从 Resources/AppIcon/AppIcon.icon 重新生成图标
-scripts/readme_media.sh                          # 用离线样本重新录制 README 的动图（见 docs/media）
 ```
 
 ```
@@ -241,12 +240,12 @@ Sources/CMpv/           libmpv 的 C 桥接与离屏截帧
 Protocols/              协议源文件与生成锁定
 Resources/AppIcon/      Icon Composer 图标源文件
 ThirdPartyNotices/      全部第三方许可全文
-docs/                   设计系统、开发、网络、代理、性能等说明；README 截图与动图制作（media）
+docs/                   设计系统、开发、网络、代理、性能等说明；README 截图与动图素材出处（media）
 ```
 
 打包、签名、调试版与诊断工具的完整说明见 [docs/Development.md](docs/Development.md) 和 [docs/Signing.md](docs/Signing.md)；界面规范见 [docs/DesignSystem.md](docs/DesignSystem.md)。默认使用 ad-hoc 签名；防火墙等按签名放行的软件会把每次构建当成新 App，想避免反复放行，可以按 Signing.md 创建一个本机签名证书。
 
-README 中的截图和动图都用内置的离线样本录制，不登录账号、不请求哔哩哔哩：标题、UP 主、弹幕和聊天是虚构的，封面、头像和播放画面是 CC0 授权的实拍照片（出处见文末「README 演示素材」）；制作方法见 [docs/media](docs/media)。欢迎提交 issue 和 PR。
+README 中的截图和动图都用内置的离线样本录制，不登录账号、不请求哔哩哔哩：标题、UP 主、弹幕和聊天是虚构的，封面、头像和播放画面是 CC0 授权的实拍照片（出处见文末「README 演示素材」）。欢迎提交 issue 和 PR。
 
 ## 致谢
 
