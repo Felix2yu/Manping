@@ -229,6 +229,9 @@ final class PlayerHostWindow: NSWindow {
   override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
     holdsFrame ? frameRect : super.constrainFrameRect(frameRect, to: screen)
   }
+  /// A key that acts nowhere in this window falls through to AppKit, whose last resort is the
+  /// system alert sound. The player never wants that beep, so the responder chain stops here.
+  override func noResponder(for selector: Selector) {}
 }
 
 private struct ImmersivePlaybackKey: EnvironmentKey {

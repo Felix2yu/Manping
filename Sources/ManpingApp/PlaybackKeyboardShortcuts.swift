@@ -119,6 +119,9 @@ enum PlaybackKeyboardInput {
   private var shareTask: Task<Void, Never>?
   private var heldAction: PlaybackShortcut?
   private var holdFired = false
+  /// Keys whose key-down the router swallowed. Their key-up must be swallowed too: a focused
+  /// button would otherwise act on Space after the player already handled it.
+  private var consumedKeyCodes: Set<UInt16> = []
   private var lastShare = Date.distantPast
   private let shareInterval: TimeInterval = 0.32
 
@@ -130,16 +133,19 @@ enum PlaybackKeyboardInput {
       self?.keyDown(event) ?? event
     }
     upMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
-      self?.keyUp(event)
-      return event
+      self?.keyUp(event) ?? event
     }
     resignObserver = NotificationCenter.default.addObserver(for: NSWindow.DidResignKeyMessage.self) {
-      [weak self] _ in self?.cancelHold()
+      [weak self] _ in
+      self?.cancelHold()
+      // Consumed key codes are kept: returning to another window (e.g. 「首页」) must still
+      // swallow the key-up, or the new first responder types the character.
     }
   }
 
   func shutdown() {
     cancelHold()
+    consumedKeyCodes.removeAll()
     shareTask?.cancel(); shareTask = nil
     if let downMonitor { NSEvent.removeMonitor(downMonitor) }
     if let upMonitor { NSEvent.removeMonitor(upMonitor) }
@@ -155,7 +161,15 @@ enum PlaybackKeyboardInput {
       return nil
     }
     if heldAction != nil && !event.isARepeat { cancelHold() }
-    guard let action = PlaybackShortcut.match(event) else { return event }
+    guard let action = PlaybackShortcut.match(event) else {
+      // A key that acts nowhere on the playback page would reach the window and beep;
+      // the page consumes its own bare keys and unavailable menu shortcuts instead.
+      guard delegate.consumesUnhandledKey(event) else { return event }
+      consumedKeyCodes.insert(event.keyCode)
+      return nil
+    }
+    // A focused button acts on Space's key-up, so a swallowed key-down swallows the whole key.
+    consumedKeyCodes.insert(event.keyCode)
     // Recognized playback keys stay consumed when unavailable, so AppKit does not beep.
     guard delegate.canPerformShortcut(action, in: event.window ?? NSApp.keyWindow) else { return nil }
     switch action {
@@ -192,11 +206,14 @@ enum PlaybackKeyboardInput {
     }
   }
 
-  private func keyUp(_ event: NSEvent) {
-    guard let action = heldAction, action.matchesKeyUp(event) else { return }
-    let shouldLike = action == .like && !holdFired
-    cancelHold()
-    if shouldLike { delegate?.performShortcut(.like) }
+  private func keyUp(_ event: NSEvent) -> NSEvent? {
+    let consumed = consumedKeyCodes.remove(event.keyCode) != nil
+    if let action = heldAction, action.matchesKeyUp(event) {
+      let shouldLike = action == .like && !holdFired
+      cancelHold()
+      if shouldLike { delegate?.performShortcut(.like) }
+    }
+    return consumed ? nil : event
   }
 
   private func beginHold(_ action: PlaybackShortcut, delay: TimeInterval) {

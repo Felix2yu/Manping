@@ -986,6 +986,68 @@ import SwiftUI
     guard !model.compactPlayer else { return }
     model.livePlayback?.ui.like()
   }
+  /// The key window shows only the app's own content: the main window or one of its player
+  /// surfaces. Keys that act nowhere there would fall through to AppKit and beep, so the
+  /// keyboard router consumes them instead.
+  func consumesUnhandledKey(_ event: NSEvent) -> Bool {
+    guard let contentWindow = event.window ?? NSApp.keyWindow, isContentWindow(contentWindow)
+    else { return false }
+    // Sheets, alerts and popovers own Escape/Return; never swallow keys there.
+    if contentWindow.attachedSheet != nil { return false }
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+      .subtracting([.capsLock, .function, .numericPad])
+    if flags.isEmpty || flags == [.shift] {
+      switch event.keyCode {
+      case 48, 49, 123, 124, 125, 126, 115, 116, 119, 121:
+        // Tab, Space and the arrows/paging keys still drive focus and scrolling.
+        return false
+      default: return true
+      }
+    }
+    guard flags.contains(.command) || flags.contains(.option) || flags.contains(.control),
+      let key = Self.menuKeyCharacter(event, flags: flags),
+      let item = menuItem(matching: key, modifiers: flags, in: NSApp.mainMenu)
+    else { return false }
+    return menuCommandIsUnavailable(item)
+  }
+  /// The main window and any window currently hosting the player (inline, detached, mini).
+  private func isContentWindow(_ window: NSWindow) -> Bool {
+    model.contentWindows.contains { $0 === window }
+  }
+  /// `charactersIgnoringModifiers` keeps Shift applied; key equivalents are stored unshifted.
+  static func menuKeyCharacter(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> String? {
+    guard var key = event.charactersIgnoringModifiers?.lowercased(), !key.isEmpty else { return nil }
+    if flags.contains(.shift) { key = unshiftedCharacters[key] ?? key }
+    return key
+  }
+  private static let unshiftedCharacters: [String: String] = [
+    "~": "`", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7",
+    "*": "8", "(": "9", ")": "0", "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\",
+    ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/",
+  ]
+  private func menuItem(matching key: String, modifiers: NSEvent.ModifierFlags,
+    in menu: NSMenu?) -> NSMenuItem? {
+    for item in menu?.items ?? [] {
+      guard !item.keyEquivalent.isEmpty else {
+        if let found = menuItem(matching: key, modifiers: modifiers, in: item.submenu) { return found }
+        continue
+      }
+      guard !item.isAlternate || modifiers.contains(.option),
+        item.keyEquivalent.lowercased() == key
+      else { continue }
+      let mask = item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask)
+        .subtracting([.capsLock, .function, .numericPad])
+      if mask == modifiers { return item }
+    }
+    return nil
+  }
+  /// Whether AppKit would refuse the menu command, which is when it beeps for a key equivalent.
+  private func menuCommandIsUnavailable(_ item: NSMenuItem) -> Bool {
+    guard let action = item.action else { return true }
+    guard let target = item.target ?? NSApp.target(forAction: action, to: nil, from: nil) else { return true }
+    if let validation = target as? NSMenuItemValidation { return !validation.validateMenuItem(item) }
+    return !(target as AnyObject).responds(to: action)
+  }
   func canPerformShortcut(_ action: PlaybackShortcut, in eventWindow: NSWindow?) -> Bool {
     let player = activePlayer
     switch action {

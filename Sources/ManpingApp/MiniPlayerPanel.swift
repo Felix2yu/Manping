@@ -410,6 +410,9 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
   private(set) var isResizing = false
   private var dragPoll: Timer?
   var danmakuFit: DanmakuFit { .miniPlayer }
+  /// A key that acts nowhere here would fall through to AppKit and beep; the panel never wants
+  /// that alert sound, so the responder chain stops here.
+  override func noResponder(for selector: Selector) {}
 
   init() {
     super.init(contentRect: NSRect(x: 0, y: 0, width: 480, height: 270),
@@ -444,7 +447,8 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
     case 49: onKey(.togglePause)
     case 123: onKey(.back)
     case 124: onKey(.forward)
-    default: super.keyDown(with: event)
+    // A key that acts nowhere here would reach the window and beep.
+    default: break
     }
   }
 
