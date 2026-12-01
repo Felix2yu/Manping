@@ -73,6 +73,7 @@ public enum MacSettingKey: String, CaseIterable, Sendable {
   case videoSmoothMotion = "Manping.videoSmoothMotion", fullscreenSurround = "Manping.fullscreenSurround"
   case integratedPlayer = "Manping.integratedPlayer", decode = "Manping.decode"
   case displayMode = "Manping.displayMode", skipNextPrompt = "Manping.skipNextPrompt", autoNextRelated = "Manping.autoNextRelated"
+  case autoNext = "Manping.autoNext"
   case endWithPlaylist = "Manping.endWithPlaylist", liveWebPlayer = "Manping.liveWebPlayer"
   case autoLoadHistory = "autoLoadHistory"
   case customMpv = "Manping.customMpv", customLibMpv = "Manping.customLibMpv"
@@ -227,6 +228,7 @@ public enum MacSettingsCatalog {
     .init(.powerSavingDanmaku60, .playback, "省电", "省电时弹幕最高 60 帧", "120 Hz 屏幕上肉眼差别很小，GPU 占用约减半。", .toggle, .bool(true)),
     .init(.powerSavingStrong, .playback, "省电", "低电量模式或严重发热时进一步省电", "同屏弹幕最多 40 行，播放舞台的背景改为纯色。", .toggle, .bool(true)),
     .init(.powerSavingLowerQuality, .playback, "省电", "省电时降低画面处理质量", "改用 mpv 的 fast 配置：缩放和去色带更简单，画面略软，GPU 占用更低。下一个视频起生效。", .toggle, .bool(false)),
+    .init(.autoNext, .playback, "连续播放", "播完后自动播放下一个", "关闭后停在结尾：不出现倒计时，也不会自动切换，需要手动选择下一个。", .toggle, .bool(true)),
     .init(.skipNextPrompt, .playback, "连续播放", "直接播放下一个", "不显示 8 秒倒计时提示。", .toggle, .bool(false)),
     .init(.autoNextRelated, .playback, "连续播放", "列表播完后播放相关推荐", "当前列表结束后继续播放推荐视频。", .toggle, .bool(false)),
     .init(.endWithPlaylist, .playback, "连续播放", "列表播完后停止", "不进入列表之外的推荐视频。", .toggle, .bool(true)),
