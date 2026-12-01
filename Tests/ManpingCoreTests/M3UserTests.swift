@@ -9,7 +9,13 @@ private final class M3UserCredentials: AuthCredentialStore, @unchecked Sendable 
     token = authenticated ? AppToken(mid: 123, accessToken: "fixture-user-access",
       refreshToken: "fixture-user-refresh", expiresAt: 9_999_999_999) : nil
   }
-  func load() -> [HTTPCookie] { [] }
+  func load() -> [HTTPCookie] {
+    ["SESSDATA": "fixture-user-session", "bili_jct": "fixture-user-csrf", "DedeUserID": "123"]
+      .compactMap {
+        HTTPCookie(properties: [.name: $0.key, .value: $0.value, .domain: ".bilibili.com",
+          .path: "/"])
+      }
+  }
   func save(_ cookies: [HTTPCookie]) {}
   func loadToken() -> AppToken? { lock.withLock { token } }
   func saveToken(_ value: AppToken?) { lock.withLock { token = value } }
@@ -124,7 +130,10 @@ final class M3UserTests: XCTestCase, @unchecked Sendable {
     for request in requests.dropFirst() {
       XCTAssertEqual(m3UserFields(request)["fid"], "456")
       XCTAssertNotNil(m3UserFields(request)["sign"])
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+      XCTAssertNil(m3UserFields(request)["access_key"])
+      XCTAssertEqual(m3UserFields(request)["csrf"], "fixture-user-csrf")
+      XCTAssertTrue(
+        request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-user-session") == true)
     }
     try await service.logout()
     do { try await service.setFollowing(mid: 456, following: true, expectedIdentity: authorized); XCTFail("Logged-out boundary") }

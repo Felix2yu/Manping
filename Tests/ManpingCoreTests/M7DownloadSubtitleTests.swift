@@ -19,7 +19,16 @@ private actor SubtitleFixtureTransport: AuthTransport {
   private(set) var requests: [URLRequest] = []
   func send(_ request: URLRequest) async throws -> AuthHTTPResponse {
     requests.append(request)
-    let body = request.url?.path == "/x/player/wbi/v2" ? subtitleMetadataFixture : subtitleBodyFixture
+    let path = request.url?.path ?? ""
+    let body: Data
+    if path == "/x/player/wbi/v2" {
+      body = subtitleMetadataFixture
+    } else if path == "/x/web-interface/nav" {
+      // The subtitle endpoint is WBI-signed now, so the client fetches keys first.
+      body = Data(#"{"code":-101,"data":{"wbi_img":{"img_url":"https://i.example/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i.example/4932caff0ff746eab6f01bf08b70ac45.png"}}}"#.utf8)
+    } else {
+      body = subtitleBodyFixture
+    }
     return AuthHTTPResponse(body: body,
       response: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
   }
@@ -80,15 +89,17 @@ final class M7DownloadSubtitleTests: XCTestCase, @unchecked Sendable {
     let cues = try await service.downloadSubtitleCues(track: tracks[0], expectedIdentity: expected)
     XCTAssertEqual(cues.count, 2)
     let requests = await transport.requests
-    XCTAssertEqual(requests.count, 2)
-    let metadata = try XCTUnwrap(requests.first)
+    XCTAssertEqual(requests.count, 3)
+    let metadata = try XCTUnwrap(requests.first { $0.url?.path == "/x/player/wbi/v2" })
     XCTAssertEqual(metadata.url?.host, "api.bilibili.com")
     XCTAssertEqual(metadata.url?.path, "/x/player/wbi/v2")
     let fields = Dictionary(uniqueKeysWithValues: (URLComponents(url: metadata.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
     XCTAssertEqual(fields["aid"], "100"); XCTAssertEqual(fields["cid"], "200")
-    XCTAssertEqual(fields["mobi_app"], "iphone"); XCTAssertEqual(fields["platform"], "ios")
-    XCTAssertEqual(fields["appkey"], AppForm.appKey)
-    XCTAssertNotNil(fields["sign"]); XCTAssertNil(fields["access_key"]); XCTAssertNil(fields["w_rid"])
+    // Web persona: WBI-signed with cookies, and no App form identity fields.
+    XCTAssertNotNil(fields["w_rid"]); XCTAssertNotNil(fields["wts"])
+    XCTAssertNil(fields["appkey"]); XCTAssertNil(fields["sign"])
+    XCTAssertNil(fields["mobi_app"]); XCTAssertNil(fields["platform"])
+    XCTAssertNil(fields["access_key"])
     XCTAssertTrue(metadata.value(forHTTPHeaderField: "Cookie")?.contains("fixture-subtitle-cookie") == true)
     let cdn = try XCTUnwrap(requests.last)
     XCTAssertEqual(cdn.url?.scheme, "https"); XCTAssertEqual(cdn.url?.host, "i0.hdslb.com")

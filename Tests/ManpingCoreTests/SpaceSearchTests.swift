@@ -38,6 +38,21 @@ private actor SpaceSearchTransport: AuthTransport {
   }
   func appRequests() -> [URLRequest] { requests.filter { $0.url!.path == "/x/v2/space/archive/cursor" } }
 }
+private actor SpaceOverviewTransport: AuthTransport {
+  let pinnedCode: Int
+  init(pinnedCode: Int) { self.pinnedCode = pinnedCode }
+  func send(_ request: URLRequest) async throws -> AuthHTTPResponse {
+    let url = request.url!
+    let body: Data
+    if url.path == "/x/space/top/arc" {
+      body = try JSONSerialization.data(withJSONObject: ["code": pinnedCode, "message": "没有置顶视频", "data": [:]])
+    } else {
+      let fields = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+      body = M3Fixture.uiResponse(path: url.path, parameters: fields)!
+    }
+    return AuthHTTPResponse(body: body, response: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+  }
+}
 private actor PlaylistPageSource {
   var calls: [String?] = []
   let loop: Bool
@@ -168,6 +183,18 @@ final class SpaceSearchTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(requests.contains { $0.url!.absoluteString.contains("sort_reverse=true") })
     XCTAssertTrue(requests.contains { $0.url!.absoluteString.contains("sort=desc") })
     XCTAssertTrue(requests.allSatisfy { !$0.url!.absoluteString.contains("access_key") })
+  }
+  func testSpaceOverviewTreatsNoPinnedVideoAsEmpty() async throws {
+    for code in [-404, 53016] {
+      let service = BiliService(transport: SpaceOverviewTransport(pinnedCode: code), credentials: SpaceSearchStore())
+      let overview = try await service.spaceOverview(mid: 123)
+      XCTAssertTrue(overview.pinned.isEmpty)
+      XCTAssertEqual(overview.masterpieces.count, 3)
+      XCTAssertEqual(overview.archiveCount, 40)
+    }
+    let risk = BiliService(transport: SpaceOverviewTransport(pinnedCode: -352), credentials: SpaceSearchStore())
+    do { _ = try await risk.spaceOverview(mid: 123); XCTFail("risk-control error must surface") }
+    catch BiliError.api(-352, _) {}
   }
   func testOptionalProfileStatsAndOfficialFields() throws {
     let empty = try BiliService.libraryUser(["mid": 123, "name": "Empty"])

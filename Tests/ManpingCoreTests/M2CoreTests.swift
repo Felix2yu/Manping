@@ -179,6 +179,10 @@ private actor M2InterruptedStateGate {
 private let m2Token = AppToken(
   mid: 123, accessToken: "fixture-access", refreshToken: "fixture-refresh", expiresAt: 9_999_999_999
 )
+/// The Web session every write now needs: SESSDATA plus the CSRF token.
+private let m2WebCookies = [("SESSDATA", "fixture-session"), ("bili_jct", "fixture-csrf")].map {
+  HTTPCookie(properties: [.domain: ".bilibili.com", .path: "/", .name: $0.0, .value: $0.1])!
+}
 private let m2Dash =
   #"{"code":0,"data":{"dash":{"duration":12,"video":[{"id":64,"codecs":"avc1.640028","base_url":"https://video.example/v","bandwidth":100}],"audio":[{"id":30280,"codecs":"mp4a.40.2","base_url":"https://video.example/a","bandwidth":50}]}}}"#
 private let m2Nav =
@@ -197,11 +201,11 @@ private func m2Fields(_ request: URLRequest) -> [String: String] {
   }
   return result
 }
-private func m2Service(_ transport: M2Transport, token: AppToken? = m2Token) async throws
-  -> BiliService
+private func m2Service(_ transport: M2Transport, token: AppToken? = m2Token,
+  cookies: [HTTPCookie] = []) async throws -> BiliService
 {
   let service = BiliService(
-    transport: transport, credentials: M2Store(token: token),
+    transport: transport, credentials: M2Store(token: token, cookies: cookies),
     now: { Date(timeIntervalSince1970: 1000) })
   try await service.restoreCookies()
   return service
@@ -329,7 +333,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
       .init(#"{"code":0,"data":{"mid":123,"access_token":"fixture-refreshed","refresh_token":"fixture-next","expires_in":3600}}"#),
       .init(#"{"code":0}"#), .init(#"{"code":0}"#)])
     let expired = AppToken(mid: 123, accessToken: "fixture-old", refreshToken: "fixture-refresh", expiresAt: 10)
-    let service = try await m2Service(transport, token: expired)
+    let service = try await m2Service(transport, token: expired, cookies: m2WebCookies)
     let model = VideoInteractionModel(service: service, stateLoader: { _, _ in
       VideoOperationState(liked: true, following: true, favorited: true)
     })
@@ -339,16 +343,19 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     await model.follow(mid: 2, aid: 789)
     XCTAssertEqual(model.liked, false); XCTAssertEqual(model.following, false)
     let requests = await transport.requests
-    XCTAssertEqual(requests.map { $0.url!.path }, ["/api/oauth2/refreshToken", "/x/v2/view/like", "/x/relation/modify"])
-    XCTAssertEqual(m2Fields(requests[1])["like"], "1")
+    XCTAssertEqual(requests.map { $0.url!.path }, [
+      "/api/oauth2/refreshToken", "/x/web-interface/archive/like", "/x/relation/modify",
+    ])
+    XCTAssertEqual(m2Fields(requests[1])["like"], "2")
     XCTAssertEqual(m2Fields(requests[2])["act"], "2")
-    XCTAssertEqual(m2Fields(requests[1])["access_key"], "fixture-refreshed")
+    XCTAssertNil(m2Fields(requests[1])["access_key"])
+    XCTAssertEqual(m2Fields(requests[1])["csrf"], "fixture-csrf")
     model.shutdown()
   }
 
   @MainActor func testLikeReportsSuccessWithoutAnAlertMessage() async throws {
     let transport = M2Transport([.init(#"{"code":0}"#), .init(#"{"code":0}"#)])
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     let model = VideoInteractionModel(service: service, stateLoader: { _, _ in
       VideoOperationState(liked: false, following: false, favorited: false)
     })
@@ -359,7 +366,10 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     let unliked = await model.like(aid: 789)
     XCTAssertTrue(unliked); XCTAssertEqual(model.liked, false); XCTAssertNil(model.message)
     let requests = await transport.requests
-    XCTAssertEqual(requests.map { $0.url!.path }, ["/x/v2/view/like", "/x/v2/view/like"])
+    XCTAssertEqual(requests.map { $0.url!.path }, [
+      "/x/web-interface/archive/like", "/x/web-interface/archive/like",
+    ])
+    XCTAssertEqual(requests.map { m2Fields($0)["like"] }, ["1", "2"])
     model.shutdown()
   }
 
@@ -385,7 +395,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
   @MainActor func testUIIdentityChangeClearsSelectionAndRejectsLateMutationSuccessAndFailure() async throws {
     for reply in [M2Transport.Reply(#"{"code":0}"#), .init(#"{"code":-403}"#), .init("", failTransport: true)] {
       let transport = M2Transport([.init(#"{"code":0,"data":{"list":[{"id":2,"title":"A folder","fav_state":1}]}}"#), reply])
-      let store = M2Store(token: m2Token)
+      let store = M2Store(token: m2Token, cookies: m2WebCookies)
       let service = BiliService(transport: transport, credentials: store)
       try await service.restoreCookies()
       let model = VideoInteractionModel(service: service, stateLoader: { _, snapshot in
@@ -415,7 +425,8 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
       XCTAssertFalse(saved)
       let requests = await transport.requests
       XCTAssertEqual(requests.count, 2, "No stale folder mutation for B")
-      XCTAssertEqual(m2Fields(requests[1])["access_key"], "fixture-access")
+      XCTAssertEqual(m2Fields(requests[1])["csrf"], "fixture-csrf")
+      XCTAssertNil(m2Fields(requests[1])["access_key"])
       model.shutdown()
     }
   }
@@ -449,7 +460,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
             ? (folder ? #"{"code":0,"data":{"list":[{"id":2,"title":"A folder","fav_state":1}]}}"# : #"{"code":0}"#)
             : #"{"code":-403}"#
           let transport = M2Transport([.init(reply)])
-          let service = try await m2Service(transport)
+          let service = try await m2Service(transport, cookies: m2WebCookies)
           let gate = M2InterruptedStateGate(failOld: oldFailure)
           let model = VideoInteractionModel(service: service, stateLoader: { _, _ in try await gate.load() })
           model.reset(aid: 789)
@@ -478,7 +489,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
 
   @MainActor func testInterruptedInitialStateAfterTriplePreservesNewTrueFlags() async throws {
     let transport = M2Transport([.init(#"{"code":0}"#)])
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     let gate = M2InterruptedStateGate()
     let model = VideoInteractionModel(service: service, stateLoader: { _, _ in try await gate.load() })
     model.reset(aid: 789)
@@ -495,7 +506,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
 
   @MainActor func testSameIdentityCancelledOperationRestartsInterruptedStateWithoutAlert() async throws {
     let transport = M2Transport([.init(#"{"code":0}"#)], paused: true)
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     let gate = M2InterruptedStateGate()
     let model = VideoInteractionModel(service: service, stateLoader: { _, _ in try await gate.load() })
     model.reset(aid: 789)
@@ -517,7 +528,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
 
   @MainActor func testShutdownDuringOperationNeverStartsReplacementStateLoad() async throws {
     let transport = M2Transport([.init(#"{"code":0}"#)], paused: true)
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     let gate = M2InterruptedStateGate()
     let model = VideoInteractionModel(service: service, stateLoader: { _, _ in try await gate.load() })
     model.reset(aid: 789)
@@ -560,7 +571,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(request.url?.path, "/x/web-interface/index/top/feed/rcmd")
     XCTAssertTrue(request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-session") == true)
     let fields = ["fresh_idx": "1", "ps": "10", "plat": "1", "feed_version": "CLIENT_SELECTED", "fresh_type": "0", "web_location": "bilibili-electron", "csrf": "fixture-csrf"]
-    XCTAssertEqual(request.url?.query, String(decoding: AppForm.authorized(fields, timestamp: 1000), as: UTF8.self))
+    XCTAssertEqual(request.url?.query, String(decoding: AppForm.webAuthorized(fields, timestampMilliseconds: 1_000_000), as: UTF8.self))
     XCTAssertNil(m2Fields(request)["access_key"])
   }
   func testCuratedRejectsMissingWebCookieAndOldContextBeforeSend() async throws {
@@ -692,27 +703,25 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(details.selectingPart(cid: 99), details)
   }
 
-  func testAppPlaybackUsesExactSDKParametersAndNoCookies() async throws {
-    let transport = M2Transport([.init(m2Dash)])
-    let service = try await m2Service(transport)
+  func testPlaybackUsesWebWBIEndpointWithAccountCookies() async throws {
+    let transport = M2Transport([.init(m2Nav), .init(m2Dash)])
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     let manifest = try await service.playback(Video(bvid: "", title: "AV", cid: 456, aid: 789))
     XCTAssertEqual(manifest.video.first?.quality, 64)
     let requests = await transport.requests
-    let request = try XCTUnwrap(requests.first)
+    let request = try XCTUnwrap(requests.last)
     XCTAssertEqual(request.url?.host, "api.bilibili.com")
-    XCTAssertEqual(request.url?.path, "/x/player/playurl")
-    XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+    XCTAssertEqual(request.url?.path, "/x/player/wbi/playurl")
     let fields = m2Fields(request)
-    let expected = [
-      "fnver": "0", "cid": "456", "fourk": "1", "fnval": "4048", "qn": "64", "oType": "json",
-      "avid": "789", "mid": "123",
-    ]
-    XCTAssertEqual(
-      request.url?.query,
-      String(
-        decoding: AppForm.authorized(expected, timestamp: 1000, accessKey: "fixture-access"),
-        as: UTF8.self))
-    XCTAssertEqual(fields["access_key"], "fixture-access")
+    XCTAssertEqual(fields["avid"], "789")
+    XCTAssertEqual(fields["cid"], "456")
+    XCTAssertEqual(fields["qn"], "127")
+    XCTAssertEqual(fields["fnval"], "4048")
+    XCTAssertEqual(fields["fourk"], "1")
+    XCTAssertNil(fields["access_key"])
+    XCTAssertNotNil(fields["w_rid"])
+    XCTAssertTrue(
+      request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-session") == true)
   }
 
   func testAnonymousPlaybackKeepsWBIFallbackAndAid() async throws {
@@ -727,35 +736,40 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(fields["access_key"])
   }
 
-  func testAppRejectionDoesNotFallBackToAnonymousPlayback() async throws {
-    let transport = M2Transport([.init(#"{"code":-403}"#)])
-    let service = try await m2Service(transport)
+  func testPlaybackRejectionDoesNotFallBackToAnonymous() async throws {
+    let transport = M2Transport([
+      .init(m2Nav), .init(#"{"code":-403}"#), .init(m2Nav), .init(#"{"code":-403}"#),
+    ])
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     do {
       _ = try await service.playback(Video(bvid: "", title: "AV", cid: 456, aid: 789))
       XCTFail("Expected rejection")
     } catch BiliError.api(let code, _) { XCTAssertEqual(code, -403) }
     let requests = await transport.requests
-    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(requests.last?.url?.path, "/x/player/wbi/playurl")
+    XCTAssertTrue(requests.allSatisfy { $0.url?.path != "/x/player/playurl" })
   }
 
   func testExpiredAppTokenRefreshBindsNewTokenAndMid() async throws {
     let refresh =
       #"{"code":0,"data":{"mid":123,"access_token":"fixture-refreshed","refresh_token":"fixture-next","expires_in":3600}}"#
-    let transport = M2Transport([.init(refresh), .init(m2Dash)])
+    let transport = M2Transport([.init(refresh), .init(#"{"code":0}"#)])
     let expired = AppToken(
       mid: 123, accessToken: "fixture-old", refreshToken: "fixture-refresh", expiresAt: 10)
-    let service = try await m2Service(transport, token: expired)
-    _ = try await service.playback(Video(bvid: "", title: "AV", cid: 456, aid: 789))
+    let service = try await m2Service(transport, token: expired, cookies: m2WebCookies)
+    try await service.setVideoLiked(aid: 789, liked: true)
     let requests = await transport.requests
     XCTAssertEqual(requests.count, 2)
     XCTAssertEqual(requests[0].url?.path, "/api/oauth2/refreshToken")
-    XCTAssertEqual(m2Fields(requests[1])["access_key"], "fixture-refreshed")
-    XCTAssertEqual(m2Fields(requests[1])["mid"], "123")
+    XCTAssertEqual(requests[1].url?.path, "/x/web-interface/archive/like")
+    let snapshot = await service.authSnapshot()
+    XCTAssertEqual(snapshot.token?.accessToken, "fixture-refreshed")
+    XCTAssertEqual(snapshot.token?.mid, 123)
   }
 
-  func testEveryMutationUsesExactSDKRouteFieldsAndSignature() async throws {
+  func testEveryMutationUsesExactWebRouteFieldsAndSignature() async throws {
     let transport = M2Transport(Array(repeating: .init(#"{"code":0}"#), count: 8))
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     try await service.setVideoLiked(aid: 789, liked: true)
     try await service.setVideoLiked(aid: 789, liked: false)
     try await service.coinVideo(aid: 789, count: 2, alsoLike: true)
@@ -766,40 +780,46 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     try await service.setFollowing(mid: 456, following: false)
     let requests = await transport.requests
     let paths = [
-      "/x/v2/view/like", "/x/v2/view/like", "/x/v2/view/coin/add", "/x/v2/view/coin/add",
-      "/x/v2/view/like/triple", "/x/v3/fav/resource/batch-deal", "/x/relation/modify",
-      "/x/relation/modify",
+      "/x/web-interface/archive/like", "/x/web-interface/archive/like",
+      "/x/web-interface/coin/add", "/x/web-interface/coin/add",
+      "/x/web-interface/archive/like/triple", "/x/v3/fav/resource/deal",
+      "/x/relation/modify", "/x/relation/modify",
     ]
     let values = [
-      ["aid": "789", "like": "0"], ["aid": "789", "like": "1"],
+      ["aid": "789", "like": "1"], ["aid": "789", "like": "2"],
       ["aid": "789", "multiply": "2", "select_like": "1"], ["aid": "789", "multiply": "1"],
-      ["aid": "789"], ["resources": "789:2", "add_media_ids": "11,22", "del_media_ids": "33"],
+      ["aid": "789"], ["rid": "789", "type": "2", "add_media_ids": "11,22", "del_media_ids": "33"],
       ["fid": "456", "act": "1"], ["fid": "456", "act": "2"],
     ]
     for (index, request) in requests.enumerated() {
       XCTAssertEqual(request.httpMethod, "POST")
       XCTAssertEqual(request.url?.path, paths[index])
-      XCTAssertEqual(request.url?.host, index < 5 ? "app.bilibili.com" : "api.bilibili.com")
+      XCTAssertEqual(request.url?.host, "api.bilibili.com")
+      var expected = values[index]
+      expected["csrf"] = "fixture-csrf"
       XCTAssertEqual(
         request.httpBody,
-        AppForm.authorized(values[index], timestamp: 1000, accessKey: "fixture-access"))
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        AppForm.webAuthorized(expected, timestampMilliseconds: 1_000_000))
+      XCTAssertTrue(
+        request.value(forHTTPHeaderField: "Cookie")?.contains("bili_jct=fixture-csrf") == true)
     }
   }
 
   func testWatchProgressUsesSDKHistoryReportFields() async throws {
     let transport = M2Transport(Array(repeating: .init(#"{"code":0}"#), count: 2))
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     try await service.reportProgress(aid: 789, cid: 456, seconds: 61)
     try await service.reportProgress(aid: 789, cid: 456, seconds: 1300, episode: (id: 3001, season: 42))
     let requests = await transport.requests
     XCTAssertEqual(requests.map(\.url?.path), ["/x/v2/history/report", "/x/v2/history/report"])
     XCTAssertTrue(requests.allSatisfy { $0.httpMethod == "POST" && $0.url?.host == "api.bilibili.com" })
-    XCTAssertEqual(requests[0].httpBody, AppForm.authorized(
-      ["aid": "789", "cid": "456", "progress": "61", "type": "3"], timestamp: 1000, accessKey: "fixture-access"))
-    XCTAssertEqual(requests[1].httpBody, AppForm.authorized(
-      ["aid": "789", "cid": "456", "progress": "1300", "type": "4", "epid": "3001", "sid": "42", "sub_type": "1"],
-      timestamp: 1000, accessKey: "fixture-access"))
+    XCTAssertEqual(requests[0].httpBody, AppForm.webAuthorized(
+      ["aid": "789", "cid": "456", "progress": "61", "type": "3", "csrf": "fixture-csrf"],
+      timestampMilliseconds: 1_000_000))
+    XCTAssertEqual(requests[1].httpBody, AppForm.webAuthorized(
+      ["aid": "789", "cid": "456", "progress": "1300", "type": "4", "epid": "3001", "sid": "42", "sub_type": "1",
+        "csrf": "fixture-csrf"],
+      timestampMilliseconds: 1_000_000))
   }
 
   func testFavoriteFoldersUseAuthenticatedMid() async throws {
@@ -853,7 +873,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
       .init(#"{"data":{}}"#),
     ] {
       let transport = M2Transport([reply])
-      let service = try await m2Service(transport)
+      let service = try await m2Service(transport, cookies: m2WebCookies)
       do {
         try await service.tripleVideo(aid: 1)
         XCTFail("Must not report success")
@@ -870,7 +890,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
         .init(#"{"code":-403}"#), .init("", failTransport: true),
       ] {
         let transport = M2Transport([reply], paused: true)
-        let service = try await m2Service(transport)
+        let service = try await m2Service(transport, cookies: m2WebCookies)
         let epoch = await service.beginLogin()
         let task = Task {
           if mutation {
@@ -892,7 +912,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
 
   func testCancelledMutationCannotReportLateSuccess() async throws {
     let transport = M2Transport([.init(#"{"code":0}"#)], paused: true)
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     let task = Task { try await service.tripleVideo(aid: 789) }
     await transport.waitForRequests(1)
     task.cancel()
@@ -916,7 +936,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     } catch is CancellationError {}
   }
 
-  func testRefreshRejectedOrIdentityReplacedNeverSendsPlayback() async throws {
+  func testRefreshRejectedOrIdentityReplacedNeverSendsMutation() async throws {
     for replace in [false, true] {
       let reply =
         replace
@@ -925,10 +945,10 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
       let transport = M2Transport([.init(reply)], paused: replace)
       let expired = AppToken(
         mid: 123, accessToken: "fixture-old", refreshToken: "fixture-refresh", expiresAt: 10)
-      let service = try await m2Service(transport, token: expired)
+      let service = try await m2Service(transport, token: expired, cookies: m2WebCookies)
       let epoch = await service.beginLogin()
       let task = Task {
-        try await service.playback(Video(bvid: "", title: "AV", cid: 456, aid: 789))
+        try await service.setVideoLiked(aid: 789, liked: true)
       }
       if replace {
         await transport.waitForRequests(1)
@@ -937,8 +957,8 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
       }
       do {
         _ = try await task.value
-        XCTFail("Refresh failure must not become anonymous playback")
-      } catch is CancellationError {}
+        XCTFail("Refresh failure must not become an unauthenticated write")
+      } catch is CancellationError {} catch is AuthFailure {}
       let requests = await transport.requests
       XCTAssertEqual(requests.count, 1)
       XCTAssertEqual(requests.first?.url?.path, "/api/oauth2/refreshToken")
@@ -991,8 +1011,8 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(fields["idx"], "0")
     XCTAssertEqual(fields["flush"], "5")
     XCTAssertEqual(fields["device"], "desktop")
-    XCTAssertEqual(fields["mobi_app"], "iphone")
-    XCTAssertEqual(fields["platform"], "ios")
+    XCTAssertNil(fields["mobi_app"])
+    XCTAssertEqual(fields["platform"], "web")
     XCTAssertEqual(fields["build"], "80200100")
     XCTAssertNil(fields["access_key"])
   }
@@ -1199,7 +1219,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(idleRequests.isEmpty)
 
     let transport = M2Transport([.init(#"{"code":0}"#), .init(#"{"code":0}"#)])
-    let service = try await m2Service(transport)
+    let service = try await m2Service(transport, cookies: m2WebCookies)
     let sent = try await service.reportProgressForCurrentAccount(aid: 789, cid: 456, seconds: 61)
     XCTAssertTrue(sent)
     // A report checked against one identity is dropped once the identity changed.
@@ -1211,7 +1231,8 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     } catch {}
     let requests = await transport.requests
     XCTAssertEqual(requests.count, 1)
-    XCTAssertEqual(requests.first?.httpBody, AppForm.authorized(
-      ["aid": "789", "cid": "456", "progress": "61", "type": "3"], timestamp: 1000, accessKey: "fixture-access"))
+    XCTAssertEqual(requests.first?.httpBody, AppForm.webAuthorized(
+      ["aid": "789", "cid": "456", "progress": "61", "type": "3", "csrf": "fixture-csrf"],
+      timestampMilliseconds: 1_000_000))
   }
 }

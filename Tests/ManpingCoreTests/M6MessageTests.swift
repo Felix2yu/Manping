@@ -385,7 +385,8 @@ extension M6MessageTests {
       let fields = messageFields(request)
       XCTAssertEqual(fields["csrf"], "fixture-message-csrf")
       XCTAssertEqual(fields["csrf_token"], "fixture-message-csrf")
-      XCTAssertEqual(fields["mobi_app"], "web")
+      XCTAssertNil(fields["mobi_app"])
+      XCTAssertEqual(fields["platform"], "web")
       XCTAssertEqual(fields["session_type"], "1")
       XCTAssertNil(fields["access_key"])
     }

@@ -126,7 +126,7 @@ final class M3CollectionTests: XCTestCase, @unchecked Sendable {
     try await service.removeFavoritePGC(seasonID: 99, expectedIdentity: identity)
     let requests = await transport.requests
     XCTAssertEqual(requests.map { $0.url!.path }, ["/x/v2/history/toview/add", "/x/v2/history/toview/del", "/x/v2/history/toview/clear",
-      "/x/v3/fav/resource/batch-del", "/pgc/app/follow/del"])
+      "/x/v3/fav/resource/batch-del", "/pgc/web/follow/del"])
     XCTAssertEqual(collectionFields(requests[0])["aid"], "8")
     XCTAssertEqual(collectionFields(requests[1])["aid"], "3,8")
     XCTAssertEqual(collectionFields(requests[2])["clean_type"], "0")
@@ -135,13 +135,14 @@ final class M3CollectionTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(collectionFields(requests[4])["season_id"], "99")
     for request in requests {
       XCTAssertEqual(request.httpMethod, "POST"); XCTAssertNil(request.url?.query)
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
       XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded")
+      XCTAssertTrue(
+        request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=collection-fixture-session") == true)
       let fields = collectionFields(request)
-      XCTAssertEqual(fields["access_key"], "collection-fixture-token")
-      XCTAssertEqual(fields["appkey"], "27eb53fc9058f8c3")
-      XCTAssertEqual(fields["ts"], "1000"); XCTAssertNotNil(fields["sign"])
-      XCTAssertNil(fields["csrf"])
+      XCTAssertNil(fields["access_key"])
+      XCTAssertEqual(fields["appkey"], "aa1e74ee4874176e")
+      XCTAssertEqual(fields["ts"], "1000000"); XCTAssertNotNil(fields["sign"])
+      XCTAssertEqual(fields["csrf"], "collection-fixture-csrf")
     }
   }
   func testInvalidIdentifiersAndEmptyBatchesNeverSend() async throws {
@@ -197,8 +198,10 @@ final class M3CollectionTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(requests[0].url?.path, "/api/oauth2/refreshToken")
     XCTAssertEqual(requests[1].url?.path, "/x/v2/history/toview/del")
     XCTAssertEqual(requests[2].url?.path, "/x/v2/history/toview/add")
-    XCTAssertEqual(collectionFields(requests[2])["access_key"], "collection-fixture-renewed")
-    XCTAssertNil(requests[2].value(forHTTPHeaderField: "Cookie"))
+    XCTAssertNil(collectionFields(requests[2])["access_key"])
+    XCTAssertEqual(collectionFields(requests[2])["csrf"], "collection-fixture-csrf")
+    XCTAssertTrue(
+      requests[2].value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=collection-fixture-session") == true)
     let refreshed = await service.authSnapshot()
     XCTAssertEqual(refreshed.epoch, identity.epoch)
     XCTAssertEqual(refreshed.identityRevision, identity.identityRevision)

@@ -847,26 +847,38 @@ final class AuthTests: XCTestCase, @unchecked Sendable {
     _ = try await service.data(URL(string: "https://example.invalid/read")!)
     let requests = await transport.requests
     XCTAssertEqual(requests[0].httpMethod, "GET")
-    XCTAssertEqual(requests[0].value(forHTTPHeaderField: "User-Agent"), BiliService.appUserAgent)
-    XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Referer"), BiliService.appReferer)
+    XCTAssertEqual(requests[0].value(forHTTPHeaderField: "User-Agent"), BiliService.sharedUserAgent)
+    XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Referer"), BiliService.webReferer)
     XCTAssertNil(
       requests[0].value(forHTTPHeaderField: "Cookie"),
-      "ordinary App reads use the signed form, not Web cookies")
+      "ordinary reads use the signed form, not Web cookies")
     XCTAssertEqual(
       URLComponents(url: requests[0].url!, resolvingAgainstBaseURL: false)!.queryItems?.first {
         $0.name == "access_key"
       }?.value, "fixture-access")
+    // App form identity must be gone: web appkey, no mobi_app/platform=ios.
+    XCTAssertEqual(
+      URLComponents(url: requests[0].url!, resolvingAgainstBaseURL: false)!.queryItems?.first {
+        $0.name == "appkey"
+      }?.value, "aa1e74ee4874176e")
+    XCTAssertNil(
+      URLComponents(url: requests[0].url!, resolvingAgainstBaseURL: false)!.queryItems?.first {
+        $0.name == "mobi_app"
+      })
     XCTAssertEqual(requests[1].httpMethod, "POST")
-    XCTAssertEqual(requests[1].value(forHTTPHeaderField: "User-Agent"), BiliService.appUserAgent)
-    XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Referer"), BiliService.appReferer)
+    XCTAssertEqual(requests[1].value(forHTTPHeaderField: "User-Agent"), BiliService.sharedUserAgent)
+    XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Referer"), BiliService.webReferer)
     XCTAssertEqual(
       requests[1].value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded")
-    XCTAssertEqual(fields(requests[1])["access_key"], "fixture-access")
+    XCTAssertNil(fields(requests[1])["access_key"])
     XCTAssertEqual(fields(requests[1])["csrf"], "fixture-csrf")
+    XCTAssertEqual(fields(requests[1])["appkey"], "aa1e74ee4874176e")
+    XCTAssertNil(fields(requests[1])["mobi_app"])
     XCTAssertTrue(requests[1].value(forHTTPHeaderField: "Cookie")!.contains("SESSDATA=fixture-A"))
     for request in requests[0...1] {
-      XCTAssertFalse(request.value(forHTTPHeaderField: "User-Agent")!.contains("Safari"))
-      XCTAssertNotEqual(request.value(forHTTPHeaderField: "Referer"), BiliService.webReferer)
+      // 数据 REST 统一为 Web 人格：浏览器 UA + 站内 Referer，不含任何 iOS/App 表单身份。
+      XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), BiliService.sharedUserAgent)
+      XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), BiliService.webReferer)
     }
     XCTAssertEqual(requests[2].value(forHTTPHeaderField: "User-Agent"), BiliService.webUserAgent)
     XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Referer"), BiliService.webReferer)

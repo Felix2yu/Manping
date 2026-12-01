@@ -71,7 +71,7 @@ final class BiliLiveDiscoveryTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual(request.httpMethod, "GET"); XCTAssertNil(request.httpBody)
       XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
       let fields = liveFields(request)
-      XCTAssertEqual(fields["appkey"], "27eb53fc9058f8c3"); XCTAssertNotNil(fields["sign"])
+      XCTAssertEqual(fields["appkey"], "aa1e74ee4874176e"); XCTAssertNotNil(fields["sign"])
       XCTAssertEqual(fields["access_key"], authenticated ? "live-fixture-token" : nil)
       XCTAssertNil(fields["w_rid"]); XCTAssertNil(fields["csrf"])
     }

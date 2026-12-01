@@ -58,7 +58,7 @@ final class M7PlaybackFeaturesTests: XCTestCase, @unchecked Sendable {
     let fields = danmakuFields(request)
     XCTAssertEqual(fields["csrf"], "fixture-danmaku-csrf")
     XCTAssertEqual(fields["msg"], "Hello & 世界")
-    XCTAssertEqual(fields["access_key"], "fixture-danmaku-access")
+    XCTAssertNil(fields["access_key"])
     XCTAssertEqual(fields["progress"], "3000")
     XCTAssertNotNil(fields["sign"])
     XCTAssertTrue(request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-danmaku-cookie") == true)

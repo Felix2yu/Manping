@@ -10,7 +10,14 @@ private final class ViewLaterTestStore: AuthCredentialStore, @unchecked Sendable
     token = authenticated ? AppToken(mid: 123, accessToken: "fixture-later-access",
       refreshToken: "fixture-later-refresh", expiresAt: 9_999_999_999) : nil
   }
-  func load() -> [HTTPCookie] { [] }
+  func load() -> [HTTPCookie] {
+    guard token != nil else { return [] }
+    return ["SESSDATA": "fixture-later-session", "bili_jct": "fixture-later-csrf"]
+      .compactMap {
+        HTTPCookie(properties: [.name: $0.key, .value: $0.value, .domain: ".bilibili.com",
+          .path: "/"])
+      }
+  }
   func save(_ cookies: [HTTPCookie]) {}
   func loadToken() -> AppToken? { token }
   func saveToken(_ value: AppToken?) {}

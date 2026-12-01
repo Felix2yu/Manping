@@ -10,7 +10,14 @@ private final class RelationTestStore: AuthCredentialStore, @unchecked Sendable 
     token = authenticated ? AppToken(mid: 123, accessToken: "fixture-relation-access",
       refreshToken: "fixture-relation-refresh", expiresAt: 9_999_999_999) : nil
   }
-  func load() -> [HTTPCookie] { [] }
+  func load() -> [HTTPCookie] {
+    guard token != nil else { return [] }
+    return ["SESSDATA": "fixture-relation-session", "bili_jct": "fixture-relation-csrf"]
+      .compactMap {
+        HTTPCookie(properties: [.name: $0.key, .value: $0.value, .domain: ".bilibili.com",
+          .path: "/"])
+      }
+  }
   func save(_ cookies: [HTTPCookie]) {}
   func loadToken() -> AppToken? { token }
   func saveToken(_ value: AppToken?) {}

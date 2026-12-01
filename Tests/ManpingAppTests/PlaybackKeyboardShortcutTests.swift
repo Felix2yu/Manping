@@ -97,5 +97,14 @@ import XCTest
     XCTAssertTrue(PlaybackShortcut.triple.matchesKeyUp(event("r")))
   }
 
+  /// Menu key equivalents are stored unshifted: ⇧⌘[ must resolve to the item for "[".
+  func testMenuKeyCharacterUndoesShift() {
+    XCTAssertEqual(AppDelegate.menuKeyCharacter(event("[", modifiers: .command), flags: .command), "[")
+    XCTAssertEqual(AppDelegate.menuKeyCharacter(event("{", modifiers: [.command, .shift]),
+      flags: [.command, .shift]), "[")
+    XCTAssertEqual(AppDelegate.menuKeyCharacter(event("Q", modifiers: .command), flags: .command), "q")
+    XCTAssertNil(AppDelegate.menuKeyCharacter(event("", modifiers: .command), flags: .command))
+  }
+
   private let rightKey = "\u{f702}"
 }

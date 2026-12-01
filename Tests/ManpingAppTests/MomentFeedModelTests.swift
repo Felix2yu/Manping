@@ -3,6 +3,7 @@ import AppKit
 import GRPCCore
 import ManpingCore
 import SwiftProtobuf
+import SwiftUI
 import XCTest
 
 @testable import ManpingApp
@@ -64,7 +65,7 @@ private actor MomentPagedRPCService: BiliRPCService {
     let offset: String
     switch query {
     case .all(let value, _), .video(let value, _): offset = value
-    default: fatalError("Unexpected dynamic query")
+    case .userAll(_, let value), .userVideo(_, let value), .space(_, let value): offset = value
     }
     offsets.append(offset)
     let index = offsets.count - 1
@@ -88,6 +89,21 @@ private func momentRows(_ count: Int, start: Int = 0, video: Bool = false) throw
       {"id":"\(id)","author":{"mid":7,"name":"作者","avatar":null},"timeLabel":"刚刚","text":"","emotes":[],"likes":8,"replies":0,"reposts":0,"liked":false,"commentTargetType":1,"commentTargetID":"\(id)","content":\(String(decoding: content, as: UTF8.self))}
       """
     return try JSONDecoder().decode(RPCDynamic.self, from: Data(json.utf8))
+  }
+}
+
+/// Mirrors ContentView's retained browsing layer: the `.id` change replaces the page,
+/// exactly what happens when a 动态 card opens an UP 主 space.
+private struct MomentReturnHarness: View {
+  @ObservedObject var app: AppModel
+  var body: some View {
+    BrowsingPageLayer(active: app.browsingPageActive) {
+      switch app.browsingPage {
+      case .overlay(.userSpace, _): Color.clear
+      case .root(.moment): M4MomentPage(model: app)
+      default: Color.clear
+      }
+    }.id(app.browsingPage)
   }
 }
 
@@ -118,6 +134,26 @@ private func momentRows(_ count: Int, start: Int = 0, video: Bool = false) throw
       try await Task.sleep(for: .milliseconds(5))
     }
     XCTFail("Timed out waiting for the moment feed")
+  }
+
+  private func eventually(_ condition: () async -> Bool) async throws {
+    for _ in 0..<200 {
+      if await condition() { return }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    XCTFail("Timed out waiting for the moment feed")
+  }
+
+  private func scrollView(in view: NSView) -> NSScrollView? {
+    if let scroll = view as? NSScrollView { return scroll }
+    return view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
+  }
+
+  private func settle(_ view: NSView) async throws {
+    for _ in 0..<10 {
+      view.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(10))
+    }
   }
 
   func testVideoBatchMatchesViewportCapacity() {
@@ -308,6 +344,135 @@ private func momentRows(_ count: Int, start: Int = 0, video: Bool = false) throw
     await settle()
     XCTAssertEqual(transport.count, 2)
     feed.cancel()
+  }
+
+  func testSnapshotRestoreKeepsRowsCursorBufferedBatchAndScrollOffset() async throws {
+    let rows = try momentRows(45, video: true)
+    let rpc = MomentPagedRPCService(pages: [
+      RPCDynamicPage(items: rows, historyOffset: "next", updateBaseline: "baseline", hasMore: true)
+    ])
+    let app = try await model(rpc: rpc)
+    defer { app.shutdown() }
+    let feed = MomentFeedModel(model: app)
+    feed.updateViewport(CGSize(width: 600, height: 600))
+    await feed.start(section: .video)
+    XCTAssertEqual(feed.items, Array(rows.prefix(12)))
+
+    feed.suspend()
+    let snapshot = feed.makeSnapshot(scrollOffset: CGPoint(x: 0, y: 640))
+    XCTAssertEqual(snapshot.scrollOffset?.y, 640)
+    XCTAssertEqual(snapshot.offset, "next")
+    XCTAssertFalse(snapshot.resumeLoad)
+
+    let restored = MomentFeedModel(model: app)
+    restored.restore(snapshot)
+    XCTAssertEqual(restored.items, Array(rows.prefix(12)))
+    XCTAssertEqual(restored.section, .video)
+    await restored.activate()
+    let offsetsAfterReturn = await rpc.offsets
+    XCTAssertEqual(offsetsAfterReturn, [""])
+
+    // The unread remote buffer is still consumable without another request.
+    await restored.loadNext()
+    XCTAssertEqual(restored.items, Array(rows.prefix(24)))
+    let offsetsAfterPaging = await rpc.offsets
+    XCTAssertEqual(offsetsAfterPaging, [""])
+    restored.cancel(); feed.cancel()
+  }
+
+  func testSnapshotResumesAnInterruptedRequestOnReturn() async throws {
+    let transport = MomentDynamicTransport()
+    let app = try await model(transport: transport)
+    defer { app.shutdown() }
+    let feed = MomentFeedModel(model: app)
+    transport.hold()
+    let initial = Task { await feed.start(section: .comprehensive) }
+    try await eventually { transport.count == 1 && feed.loading }
+    feed.suspend()
+    await initial.value
+
+    let snapshot = feed.makeSnapshot(scrollOffset: nil)
+    XCTAssertTrue(snapshot.resumeLoad)
+    let restored = MomentFeedModel(model: app)
+    restored.restore(snapshot)
+    await restored.activate()
+    try await eventually { transport.count == 2 && !restored.loading }
+    transport.release()
+    await settle()
+    XCTAssertEqual(transport.count, 2)
+    restored.cancel(); feed.cancel()
+  }
+
+  func testExplicitRefreshDropsTheRetainedSnapshot() async throws {
+    let rows = try momentRows(6, video: true)
+    let rpc = MomentPagedRPCService(pages: [
+      RPCDynamicPage(items: rows, historyOffset: "end", updateBaseline: "", hasMore: false),
+      RPCDynamicPage(items: rows, historyOffset: "end", updateBaseline: "", hasMore: false)
+    ])
+    let app = try await model(rpc: rpc)
+    defer { app.shutdown() }
+    let feed = MomentFeedModel(model: app)
+    await feed.start(section: .video)
+    feed.suspend()
+    app.momentFeedCache = feed.makeSnapshot(scrollOffset: CGPoint(x: 0, y: 120))
+    XCTAssertNotNil(app.momentFeedCache)
+
+    await feed.refresh()
+    XCTAssertNil(app.momentFeedCache)
+    let offsets = await rpc.offsets
+    XCTAssertEqual(offsets, ["", ""])
+    feed.cancel()
+  }
+
+  func testOpeningUserSpaceAndReturningRestoresFeedAndScrollWithoutRefetch() async throws {
+    _ = NSApplication.shared
+    let previousSection = PerformanceEnvironment.defaults.string(forKey: "moment.lastSection")
+    PerformanceEnvironment.defaults.set("视频", forKey: "moment.lastSection")
+    defer { PerformanceEnvironment.defaults.set(previousSection, forKey: "moment.lastSection") }
+
+    let first = try momentRows(60, video: true)
+    let fresh = try momentRows(3, start: 100, video: true)
+    let rpc = MomentPagedRPCService(pages: [
+      RPCDynamicPage(items: first, historyOffset: "end", updateBaseline: "", hasMore: false),
+      RPCDynamicPage(items: fresh, historyOffset: "end", updateBaseline: "", hasMore: false),
+      RPCDynamicPage(items: fresh, historyOffset: "end", updateBaseline: "", hasMore: false)
+    ])
+    let app = try await model(rpc: rpc)
+    defer { app.shutdown() }
+    app.page = .moment
+    let host = NSHostingView(rootView: MomentReturnHarness(app: app))
+    host.frame = CGRect(x: 0, y: 0, width: 800, height: 400)
+    try await settle(host)
+    try await eventually { (await rpc.offsets).count == 1 }
+    try await settle(host)
+    let scroll = try XCTUnwrap(scrollView(in: host))
+    scroll.contentView.scroll(to: CGPoint(x: 0, y: 180))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    try await settle(host)
+    let oldOffset = scroll.contentView.bounds.origin.y
+    XCTAssertGreaterThan(oldOffset, 100)
+    let requestsBeforeLeaving = await rpc.offsets.count
+
+    app.openOverlay(.userSpace(7))
+    try await settle(host)
+    let cached = try XCTUnwrap(app.momentFeedCache)
+    XCTAssertGreaterThan(cached.scrollOffset?.y ?? 0, 100)
+    let requestsOnUserSpace = await rpc.offsets.count
+    XCTAssertEqual(requestsOnUserSpace, requestsBeforeLeaving)
+
+    app.goBack()
+    try await settle(host)
+    XCTAssertNil(app.momentFeedCache, "返回的页面必须消费缓存，而不是再留一份")
+    let requestsAfterReturn = await rpc.offsets.count
+    XCTAssertEqual(requestsAfterReturn, requestsBeforeLeaving, "返回动态页不应重复请求")
+    let returnedScroll = try XCTUnwrap(scrollView(in: host))
+    try await settle(host)
+    XCTAssertEqual(returnedScroll.contentView.bounds.origin.y, oldOffset, accuracy: 24)
+
+    await app.refresh()
+    try await settle(host)
+    try await eventually { (await rpc.offsets).count > requestsBeforeLeaving }
+    XCTAssertEqual(scrollView(in: host)?.contentView.bounds.origin.y ?? 0, 0, accuracy: 24)
   }
 }
 #endif

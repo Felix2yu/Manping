@@ -81,33 +81,35 @@ final class FinalPGCInteractionTests: XCTestCase, @unchecked Sendable {
     let requests = await transport.requests
     XCTAssertEqual(finalPGCFields(requests[0])["ep_id"], "111")
     XCTAssertEqual(finalPGCFields(requests[1])["season_id"], "10")
-    XCTAssertEqual(requests.dropFirst(2).map { $0.url!.path }, ["/pgc/app/follow/add", "/pgc/app/follow/del", "/x/v2/view/like", "/x/v2/view/coin/add", "/x/v2/view/like/triple", "/x/v3/fav/resource/batch-deal"])
+    XCTAssertEqual(requests.dropFirst(2).map { $0.url!.path }, ["/pgc/web/follow/add", "/pgc/web/follow/del", "/x/web-interface/archive/like", "/x/web-interface/coin/add", "/x/web-interface/archive/like/triple", "/x/v3/fav/resource/deal"])
     XCTAssertEqual(finalPGCFields(requests[2])["season_id"], "10")
     XCTAssertNil(finalPGCFields(requests[2])["aid"])
     XCTAssertEqual(finalPGCFields(requests[4])["aid"], "789")
-    XCTAssertEqual(finalPGCFields(requests[4])["like"], "0")
+    XCTAssertEqual(finalPGCFields(requests[4])["like"], "1")
     XCTAssertEqual(finalPGCFields(requests[5])["multiply"], "2")
     XCTAssertEqual(finalPGCFields(requests[5])["select_like"], "1")
-    XCTAssertEqual(finalPGCFields(requests[7])["resources"], "789:2")
+    XCTAssertEqual(finalPGCFields(requests[7])["rid"], "789")
+    XCTAssertEqual(finalPGCFields(requests[7])["type"], "2")
     XCTAssertEqual(finalPGCFields(requests[7])["add_media_ids"], "2,3")
     XCTAssertEqual(finalPGCFields(requests[7])["del_media_ids"], "4")
     for request in requests.dropFirst(2) {
       XCTAssertEqual(request.httpMethod, "POST")
       XCTAssertEqual(finalPGCFields(request)["csrf"], "fixture-pgc-csrf")
-      XCTAssertEqual(finalPGCFields(request)["access_key"], "fixture-pgc-access")
+      XCTAssertNil(finalPGCFields(request)["access_key"])
       XCTAssertNotNil(finalPGCFields(request)["sign"])
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"), "PGC preserves fixed App-token protocol, without Web cookies")
+      XCTAssertTrue(
+        request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-pgc-cookie") == true)
     }
   }
-  func testTokenOnlyPGCSignerAndRefreshedTokenDoNotAttachCookie() async throws {
+  func testTokenOnlyIdentityCannotWriteWithoutAWebSession() async throws {
     let transport = FinalPGCTransport(); let service = try await make(transport, store: FinalPGCStore(csrf: false, expired: true))
     let snapshot = await service.authSnapshot()
-    try await service.setPGCFollowed(seasonID: 10, followed: true, expectedIdentity: snapshot)
+    do {
+      try await service.setPGCFollowed(seasonID: 10, followed: true, expectedIdentity: snapshot)
+      XCTFail("A token alone cannot sign a Web write")
+    } catch AuthFailure.missingCSRF {}
     let requests = await transport.requests
-    XCTAssertEqual(requests.map { $0.url!.path }, ["/api/oauth2/refreshToken", "/pgc/app/follow/add"])
-    XCTAssertEqual(finalPGCFields(requests[1])["access_key"], "fixture-refreshed")
-    XCTAssertNil(finalPGCFields(requests[1])["csrf"])
-    XCTAssertNil(requests[1].value(forHTTPHeaderField: "Cookie"))
+    XCTAssertEqual(requests.map { $0.url!.path }, ["/api/oauth2/refreshToken"])
   }
   func testStaleIdentityAndInvalidInputsSendNoMutation() async throws {
     let transport = FinalPGCTransport(); let service = try await make(transport); let snapshot = await service.authSnapshot()
@@ -148,7 +150,7 @@ final class FinalPGCInteractionTests: XCTestCase, @unchecked Sendable {
       XCTAssertNil(model.liked); XCTAssertNil(model.message)
       let saved = await model.saveFolders(aid: 789); XCTAssertFalse(saved)
       let requests = await transport.requests; XCTAssertEqual(requests.count, 2)
-      XCTAssertEqual(finalPGCFields(requests[1])["access_key"], "fixture-pgc-access")
+      XCTAssertEqual(finalPGCFields(requests[1])["csrf"], "fixture-pgc-csrf")
     }
   }
   @MainActor func testEpisodeResetRejectsLateFollowCompletionAndClearsFolderSelection() async throws {

@@ -60,7 +60,7 @@ final class SyncTests: XCTestCase {
 
   /// Pins the catalog size so a new setting cannot start syncing without a decision.
   func testCatalogSizeIsPinned() {
-    XCTAssertEqual(Set(MacSettingKey.allCases).count, 95,
+    XCTAssertEqual(Set(MacSettingKey.allCases).count, 96,
       "新增设置键后，先决定它属于 synced / machineLocal / forbidden，再更新这个数字")
   }
 

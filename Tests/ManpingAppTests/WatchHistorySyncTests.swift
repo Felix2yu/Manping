@@ -6,7 +6,13 @@ import XCTest
 @testable import ManpingApp
 
 private final class HistoryTestStore: AuthCredentialStore, @unchecked Sendable {
-  func load() -> [HTTPCookie] { [] }
+  func load() -> [HTTPCookie] {
+    ["SESSDATA": "fixture-history-session", "bili_jct": "fixture-history-csrf"]
+      .compactMap {
+        HTTPCookie(properties: [.name: $0.key, .value: $0.value, .domain: ".bilibili.com",
+          .path: "/"])
+      }
+  }
   func save(_ cookies: [HTTPCookie]) {}
   func loadToken() -> AppToken? {
     AppToken(mid: 123, accessToken: "fixture-access", refreshToken: "fixture-refresh", expiresAt: 9_999_999_999)

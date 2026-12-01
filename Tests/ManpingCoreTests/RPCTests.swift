@@ -246,11 +246,11 @@ final class RPCTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(Array(headers[stringValues: "authorization"]), ["identify_v1 fixture-access"])
     XCTAssertEqual(Array(headers[stringValues: "x-bili-mid"]), ["42"])
     let userAgent = try XCTUnwrap(Array(headers[stringValues: "user-agent"]).first)
+    // gRPC 通道使用自洽的 App UA（非浏览器、无库名），与 x-bili-device-bin 的设备身份一致。
+    XCTAssertEqual(userAgent, BiliService.rpcUserAgent)
     XCTAssertTrue(userAgent.hasPrefix("bili-universal/80200100 "))
-    XCTAssertTrue(userAgent.contains("Manping/1.0 (iPhone; iOS 16.6)"))
-    XCTAssertTrue(userAgent.contains("grpc-swift-2/2.4.3"))
-    XCTAssertFalse(userAgent.contains("cronet"))
-    XCTAssertFalse(userAgent.contains("grpc-c"))
+    XCTAssertFalse(userAgent.contains("Chrome"))
+    XCTAssertFalse(userAgent.contains("grpc-swift"))
     let expectedBuvid = "XY4161845a5c89a991173a19d8a624af5423f"
     XCTAssertEqual(BiliRPCMetadata.outerBuvid("fixture-installation"), expectedBuvid)
     XCTAssertEqual(Array(headers[stringValues: "buvid"]), [expectedBuvid])
@@ -262,14 +262,18 @@ final class RPCTests: XCTestCase, @unchecked Sendable {
     var golden = try Bilibili_Metadata_Metadata(serializedBytes: data("metadata"))
     XCTAssertNotEqual(golden.buvid, expectedBuvid)
     golden.buvid = expectedBuvid
+    // App build was bumped to 8.2.1 for a coherent App identity; mirror it into the golden.
+    golden.build = 80_200_100
     XCTAssertEqual(actualMetadata, try golden.serializedData())
     let device = try Bilibili_Metadata_Device_Device(
       serializedBytes: XCTUnwrap(Array(headers[binaryValues: "x-bili-device-bin"]).first))
-    XCTAssertEqual(device.build, 6_070_600)
+    XCTAssertEqual(device.build, 80_200_100)
+    XCTAssertEqual(device.versionName, "8.2.1")
     XCTAssertEqual(device.appID, 1)
     XCTAssertEqual(device.model, "iPhone 14 Pro")
     XCTAssertEqual(device.platform, "iphone")
     XCTAssertEqual(device.buvid, expectedBuvid)
+    XCTAssertEqual(device.fpLocal.count, 32)
     XCTAssertEqual(golden.buvid, expectedBuvid)
     let locale = try Bilibili_Metadata_Locale_Locale(
       serializedBytes: XCTUnwrap(Array(headers[binaryValues: "x-bili-locale-bin"]).first))
@@ -277,8 +281,9 @@ final class RPCTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(locale.sLocale.region, "CN")
     let network = try Bilibili_Metadata_Network_Network(
       serializedBytes: XCTUnwrap(Array(headers[binaryValues: "x-bili-network-bin"]).first))
+    // iOS 客户端在 Wi-Fi 下上报 WIFI 且无运营商 id，保持与该通道 App 身份一致。
     XCTAssertEqual(network.type, .wifi)
-    XCTAssertEqual(network.oid, "46007")
+    XCTAssertEqual(network.oid, "")
     XCTAssertEqual(Array(headers[binaryValues: "x-bili-restriction-bin"]), [[]])
     let anonymous = try builder.build(
       AuthSnapshot(epoch: 3, identityRevision: 4, state: .webOnly, token: fakeToken))

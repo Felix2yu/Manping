@@ -12,7 +12,14 @@ private final class M4Credentials: AuthCredentialStore, @unchecked Sendable {
     token = authenticated ? AppToken(mid: 123, accessToken: "fixture-moment-access",
       refreshToken: "fixture-moment-refresh", expiresAt: 9_999_999_999) : nil
   }
-  func load() -> [HTTPCookie] { [] }
+  func load() -> [HTTPCookie] {
+    guard token != nil else { return [] }
+    return ["SESSDATA": "fixture-moment-session", "bili_jct": "fixture-moment-csrf"]
+      .compactMap {
+        HTTPCookie(properties: [.name: $0.key, .value: $0.value, .domain: ".bilibili.com",
+          .path: "/"])
+      }
+  }
   func save(_ cookies: [HTTPCookie]) {}
   func loadToken() -> AppToken? { lock.withLock { token } }
   func saveToken(_ value: AppToken?) { lock.withLock { token = value } }
@@ -126,9 +133,11 @@ final class M4MomentTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(form["root"], "100"); XCTAssertEqual(form["parent"], "101"); XCTAssertEqual(form["plat"], "3")
     for request in requests {
       XCTAssertEqual(request.httpMethod, "POST")
-      XCTAssertEqual(m4Fields(request)["access_key"], "fixture-moment-access")
+      XCTAssertNil(m4Fields(request)["access_key"])
+      XCTAssertEqual(m4Fields(request)["csrf"], "fixture-moment-csrf")
       XCTAssertNotNil(m4Fields(request)["sign"])
-      XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+      XCTAssertTrue(
+        request.value(forHTTPHeaderField: "Cookie")?.contains("SESSDATA=fixture-moment-session") == true)
     }
   }
 
