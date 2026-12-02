@@ -170,7 +170,7 @@ private struct ShellContent: View {
       accountRow(rail: rail).padding(8)
     }
     .foregroundStyle(Theme.text(scheme))
-    .floatingGlassSurface(scheme)
+    .floatingGlassSurface()
   }
   /// The only place the brand mark appears: icon 24 pt and 满屏 (15 bold, tracking +2).
   private func brand(rail: Bool) -> some View {
@@ -303,17 +303,19 @@ private struct ShellContent: View {
   /// `divided`: a hairline under the toolbar; the playback page's stage and panel keep their own
   /// 12 pt gap below it instead.
   private func toolbar(_ item: PageToolbarItem?, leadingInset: CGFloat, divided: Bool) -> some View {
-    HStack(spacing: 12) {
-      navigationButtons
-      PageToolbarTitle(item: item, fallback: model.toolbarTitle).layoutPriority(-1)
-      if showsHomeTabs {
-        SegmentedTabs(options: AppModel.PopularTab.allCases.map { ($0, $0.rawValue) },
-          selection: Binding(get: { model.popularTab }, set: { model.selectPopularTab($0) })).fixedSize()
-      } else if let segments = item?.segments {
-        segments.fixedSize()
+    GlassEffectContainer(spacing: 8) {
+      HStack(spacing: 12) {
+        navigationButtons
+        PageToolbarTitle(item: item, fallback: model.toolbarTitle).layoutPriority(-1)
+        if showsHomeTabs {
+          SegmentedTabs(options: AppModel.PopularTab.allCases.map { ($0, $0.rawValue) },
+            selection: Binding(get: { model.popularTab }, set: { model.selectPopularTab($0) })).fixedSize()
+        } else if let segments = item?.segments {
+          segments.fixedSize()
+        }
+        Spacer(minLength: 8)
+        toolbarTrailingControls(item)
       }
-      Spacer(minLength: 8)
-      toolbarTrailingControls(item)
     }
     .foregroundStyle(Theme.text(scheme))
     .padding(.leading, 16 + leadingInset).padding(.trailing, 16)

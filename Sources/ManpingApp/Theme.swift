@@ -122,17 +122,6 @@ enum Theme {
   }
 
   static let hoverAnimation = Animation.easeOut(duration: 0.12)
-  /// A restrained sheen on the top edge of a glass surface. The light value is stronger because
-  /// a white surface otherwise loses its edge against the light window.
-  static func glassSheen(_ scheme: ColorScheme) -> Color {
-    scheme == .dark ? .white.opacity(0.11) : .white.opacity(0.70)
-  }
-  static func glassOutline(_ scheme: ColorScheme) -> Color {
-    scheme == .dark ? .white.opacity(0.13) : .black.opacity(0.07)
-  }
-  static func glassShadow(_ scheme: ColorScheme) -> Color {
-    .black.opacity(scheme == .dark ? 0.30 : 0.09)
-  }
 
   private static func ink(_ scheme: ColorScheme, dark: Double, light: Double) -> Color {
     scheme == .dark ? Color.white.opacity(dark) : Color.black.opacity(light)
@@ -182,11 +171,6 @@ private struct ChromeButtonBody: View {
       .fontWeight(selected ? .semibold : nil)
       .frame(maxWidth: fullWidth ? .infinity : nil)
       .background(shape.fill(fill))
-      .overlay {
-        if selected || (icon && isEnabled) || configuration.isPressed || hovering {
-          shape.stroke(Theme.glassOutline(scheme), lineWidth: 0.5)
-        }
-      }
       .contentShape(shape)
       .onHover { value in withAnimation(Theme.hoverAnimation) { hovering = value } }
       .animation(Theme.hoverAnimation, value: configuration.isPressed)
@@ -244,11 +228,7 @@ private struct AppButtonBody: View {
       .foregroundStyle(foreground)
       .background(Capsule().fill(wash))
       .overlay {
-        if glass != .identity {
-          Capsule().strokeBorder(
-            LinearGradient(colors: [Theme.glassSheen(scheme), .clear],
-              startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.8)), lineWidth: 0.5)
-        } else if role == .destructive && isEnabled {
+        if role == .destructive && isEnabled {
           Capsule().strokeBorder(Theme.danger(scheme).opacity(0.4), lineWidth: 1)
         }
       }
@@ -328,14 +308,10 @@ extension View {
     modifier(FrostedSurface(scheme: scheme, radius: radius))
   }
 
-  /// A floating glass panel with a hairline top sheen and a soft cast shadow. Used for the
-  /// sidebar and the settings sidebar, which sit above the page rather than inside its scroll.
-  func floatingGlassSurface(_ scheme: ColorScheme, radius: CGFloat = Theme.Radius.lg) -> some View {
-    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-    return self
-      .overlay { shape.strokeBorder(Theme.glassOutline(scheme), lineWidth: 0.5) }
-      .glassEffect(.regular, in: shape)
-      .shadow(color: Theme.glassShadow(scheme), radius: 12, y: 5)
+  /// Apple Liquid Glass surface for chrome that floats above the page: the sidebar and the
+  /// settings sidebar. The system supplies the refraction, edge light and specular highlight.
+  func floatingGlassSurface(radius: CGFloat = Theme.Radius.lg) -> some View {
+    glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
   }
 
   /// A floating Liquid Glass panel for transient overlays (comment panel, confirmation, prompts).
@@ -359,17 +335,9 @@ private struct FrostedSurface: ViewModifier {
   func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
     content
-      .background {
-        shape.fill(.ultraThinMaterial)
-        shape.fill(Theme.card(scheme).opacity(scheme == .dark ? 0.62 : 0.76))
-        LinearGradient(colors: [Theme.glassSheen(scheme), .clear],
-          startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35))
-          .clipShape(shape)
-      }
-      .overlay {
-        shape.strokeBorder(Theme.glassOutline(scheme), lineWidth: 0.5)
-      }
-      .clipShape(shape)
+      .glassEffect(
+        .regular.tint(Theme.card(scheme).opacity(scheme == .dark ? 0.34 : 0.42)),
+        in: shape)
   }
 }
 
@@ -608,17 +576,10 @@ private struct CardHover: ViewModifier {
     tracked(content
       .background {
         if hovering {
-          RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.ultraThinMaterial)
-            .overlay {
-              RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Theme.card(scheme).opacity(scheme == .dark ? 0.72 : 0.84))
-              LinearGradient(colors: [Theme.glassSheen(scheme), .clear],
-                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35))
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            }
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.glassOutline(scheme), lineWidth: 0.5))
+          let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+          shape.fill(Theme.card(scheme).opacity(scheme == .dark ? 0.18 : 0.24))
+            .glassEffect(.regular, in: shape)
             .padding(-outset)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.42 : 0.12), radius: 14, y: 8)
             .transition(.opacity)
         }
       }
@@ -765,9 +726,7 @@ struct SegmentedTabs<Value: Hashable>: View {
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
           .help(overflow.map(\.1).joined(separator: "、")).accessibilityLabel("更多分段").demoAnchor("tab.more")
       }
-    }.padding(2)
-      .overlay { Capsule().strokeBorder(Theme.glassOutline(scheme), lineWidth: 0.5) }
-      .glassEffect(.regular, in: Capsule())
+    }.padding(2).glassEffect(.regular.interactive(), in: Capsule())
       // macOS otherwise focuses the first option on launch, even when another one is selected.
       .onAppear { focused = selection }
       .onChange(of: selection) { _, selected in
@@ -815,14 +774,11 @@ struct AppTextFieldStyle: TextFieldStyle {
   func _body(configuration: TextField<Self._Label>) -> some View {
     configuration.textFieldStyle(.plain).font(Theme.Font.body).focused($focused)
       .padding(.horizontal, 10).frame(height: height)
-      .background {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-        shape.fill(.thinMaterial)
-        shape.fill(Theme.card(scheme).opacity(scheme == .dark ? 0.48 : 0.56))
-      }
+      .glassEffect(.regular.interactive().tint(Theme.card(scheme).opacity(0.24)),
+        in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
       .overlay(
         RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-          .strokeBorder(focused ? Theme.accent : Theme.glassOutline(scheme), lineWidth: focused ? 1 : 0.5)
+          .strokeBorder(focused ? Theme.accent : .clear, lineWidth: focused ? 1 : 0)
       )
       .animation(Theme.hoverAnimation, value: focused)
       .onChange(of: browsingPageActive) { _, active in if !active { focused = false } }

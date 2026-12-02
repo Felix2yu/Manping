@@ -218,7 +218,7 @@ private struct SettingsLayout: View {
       SettingsSidebar(model: model, settings: settings, selection: selection)
         .frame(width: 200)
         .frame(maxHeight: .infinity)
-        .floatingGlassSurface(scheme)
+        .floatingGlassSurface()
         .padding([.leading, .top, .bottom], Theme.panelInset)
 
       VStack(alignment: .leading, spacing: 0) {
