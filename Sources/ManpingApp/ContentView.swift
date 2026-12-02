@@ -503,15 +503,9 @@ private struct DetachedPlaybackLayout: View {
       .environment(\.playerTopBarContentInset,
         model.playbackWindowFullScreen ? 0 : PlayerPanelLayout.topTrafficLightInset)
       .background(Theme.stage)
-      .overlay(alignment: .top) {
-        if !model.playbackWindowFullScreen {
-          LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0)],
-            startPoint: .top, endPoint: .bottom)
-            .frame(height: 48)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-      }
+      // No top scrim: the full-width 48 pt gradient read as a black shadow across the picture
+      // in every control-bar position. While the bar sits at the top it darkens behind the
+      // traffic lights itself; otherwise the lights sit directly on the content, as in Safari.
       .ignoresSafeArea(.container, edges: .top)
   }
   @ViewBuilder private var page: some View {
