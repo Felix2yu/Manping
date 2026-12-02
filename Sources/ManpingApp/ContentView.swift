@@ -112,13 +112,20 @@ private struct ShellContent: View {
             sidebar(rail: false)
               .frame(width: Theme.sidebarWidth - Theme.panelInset)
               .padding([.leading, .top, .bottom], Theme.panelInset)
-              .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 18, x: 4)
               .transition(sidebarTransition)
           }
         }
       }
       // Outside the stage the playback page shows the window's backdrop, as the stage's frame.
-      .background(immersive ? Theme.stage : playbackPage ? Theme.backdrop(scheme) : Theme.panel(scheme))
+      .background {
+        if immersive {
+          Theme.stage
+        } else if playbackPage {
+          Theme.backdrop(scheme)
+        } else {
+          GlassBackdrop()
+        }
+      }
       .animation(reduceMotion ? .easeOut(duration: 0.25) : .snappy(duration: 0.25), value: mode)
       .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.25), value: shell.peeking)
       .onChange(of: playbackPage, initial: true) { _, value in
@@ -163,7 +170,7 @@ private struct ShellContent: View {
       accountRow(rail: rail).padding(8)
     }
     .foregroundStyle(Theme.text(scheme))
-    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+    .floatingGlassSurface(scheme)
   }
   /// The only place the brand mark appears: icon 24 pt and 满屏 (15 bold, tracking +2).
   private func brand(rail: Bool) -> some View {

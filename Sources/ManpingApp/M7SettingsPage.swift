@@ -218,7 +218,7 @@ private struct SettingsLayout: View {
       SettingsSidebar(model: model, settings: settings, selection: selection)
         .frame(width: 200)
         .frame(maxHeight: .infinity)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .floatingGlassSurface(scheme)
         .padding([.leading, .top, .bottom], Theme.panelInset)
 
       VStack(alignment: .leading, spacing: 0) {
@@ -242,7 +242,7 @@ private struct SettingsLayout: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .overlay(alignment: .top) { FeedbackToastHost() }
     }
-    .background(Theme.panel(scheme))
+    .background(GlassBackdrop())
     .ignoresSafeArea(.container, edges: .top)
   }
 
