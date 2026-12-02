@@ -58,6 +58,19 @@ public enum PlaybackNavigation {
     guard let cid = current.cid ?? details.video.cid else { return nil }
     return details.parts.firstIndex { $0.cid == cid }
   }
+
+  /// Whether the end-of-clip countdown may fire for `action`: 分P follows its own switch so a
+  /// multi-part 投稿 can auto-play its parts without the list also advancing (and vice versa);
+  /// every other target follows the general 自动连播 switch. Manual 下一个 ignores both.
+  public static func shouldAutoAdvance(
+    _ action: PlaybackNavigationAction, autoNext: Bool, autoNextPart: Bool
+  ) -> Bool {
+    switch action {
+    case .part: return autoNextPart
+    case .none: return false
+    default: return autoNext
+    }
+  }
   private static func validPlaylistIndex(_ videos: [Video], supplied: Int?, current: Video) -> Int? {
     if let supplied {
       return videos.indices.contains(supplied) && sameVideo(videos[supplied], current) ? supplied : nil

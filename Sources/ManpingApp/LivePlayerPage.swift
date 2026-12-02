@@ -142,6 +142,7 @@ struct LivePlayerPage: View {
   private var controlBarPosition: PlayerControlBarPosition {
     PlayerControlBarPosition(settings: model.appSettings)
   }
+  @Environment(\.playerTopBarContentInset) private var topBarContentInset
   private var controlsShown: Bool { chrome.visible || controlsPinned }
 
   private var media: some View {
@@ -206,7 +207,8 @@ struct LivePlayerPage: View {
   }
 
   private var controls: some View {
-    let layout = PlayerPanelLayout(stageWidth: stageWidth, position: controlBarPosition)
+    let layout = PlayerPanelLayout(stageWidth: stageWidth, position: controlBarPosition,
+      topContentInset: topBarContentInset)
     return PlayerControlPanel(chrome: chrome, position: controlBarPosition) {
       PlayerBarRow(model: model, player: player, layout: layout, page: barPage,
         danmakuShown: $danmakuSettingsShown, networkShown: .constant(false), volumeShown: $volumeShown,
@@ -231,7 +233,7 @@ struct LivePlayerPage: View {
                 LiveLikeButton(interaction: interaction)
               }.frame(width: 292))
           } : nil,
-        externalComposePopover: true, inputWidth: 292,
+        stretchInput: false, externalComposePopover: true, inputWidth: 292,
         extraMenu: {
           AnyView(Group {
               if !model.compactPlayer {
@@ -248,7 +250,6 @@ struct LivePlayerPage: View {
           .disabled(live.stream == nil || live.ended)
         Button { live.refresh() } label: { Image(systemName: "arrow.clockwise") }
           .buttonStyle(PlayerControlButtonStyle(size: 32)).help("重新连接").accessibilityLabel("重新连接")
-        DanmakuToggleButton(enabled: $player.commentsEnabled) { danmakuSettingsShown = true }
         if layout.showsTime, live.room != nil {
           LiveElapsedLabel(status: displayStatus, startedAt: live.room?.startedAt).padding(.leading, 6)
         }

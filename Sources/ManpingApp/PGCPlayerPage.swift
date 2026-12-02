@@ -155,6 +155,7 @@ struct PGCPlayerPage: View {
   private var controlBarPosition: PlayerControlBarPosition {
     PlayerControlBarPosition(settings: model.appSettings)
   }
+  @Environment(\.playerTopBarContentInset) private var topBarContentInset
   private var stageCover: URL? { playback.episode?.cover ?? playback.details?.season.cover }
   private var media: some View {
     // The surface fills the picture area; controls dock below it rather than covering subtitles
@@ -232,7 +233,8 @@ struct PGCPlayerPage: View {
   /// Bilibili's own chapters when the episode has them, else the media's.
   private var chapters: [PlaybackChapter] { PlaybackChapter.preferred(viewPoints: features.viewPoints, engine: player.chapters) }
   private var controls: some View {
-    let layout = PlayerPanelLayout(stageWidth: stageWidth, position: controlBarPosition)
+    let layout = PlayerPanelLayout(stageWidth: stageWidth, position: controlBarPosition,
+      topContentInset: topBarContentInset)
     return PlayerControlPanel(chrome: chrome, position: controlBarPosition) {
       PlaybackTimeline(clock: player.clock, duration: duration, override: playback.usesFixtures ? playback.fixturePosition : nil,
         enabled: playback.manifest != nil || playback.usesFixtures, preview: videoShot,
@@ -267,7 +269,6 @@ struct PGCPlayerPage: View {
           PlayerChapterButton(model: model, clock: player.clock, chapters: chapters, override: playback.usesFixtures ? playback.fixturePosition : nil,
             shown: $chaptersShown) { playback.seek($0) }
         }
-        DanmakuToggleButton(enabled: $player.commentsEnabled) { danmakuSettingsShown = true }
       }
       if let message = features.message {
         Text(message).font(Theme.Font.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)

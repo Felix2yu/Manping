@@ -26,8 +26,9 @@ struct PlayerBarCustomizer: View {
 
   nonisolated static let space = "playerBarEditor"
   private let metrics = PlayerBarLayout.Metrics()
-  /// 播放、下一个、时间、弹幕开关 in the preview (`PlayerBarPreview.leading`).
-  static let leadingWidth: CGFloat = 40 + 6 + 32 + 6 + 96 + 6 + 32
+  /// 播放、下一个、时间 in the preview (`PlayerBarPreview.leading`); 弹幕开关 and the input sit
+  /// in the centred group.
+  static let leadingWidth: CGFloat = 40 + 6 + 32 + 6 + 96
   /// The bar's horizontal padding (as `PlayerControlPanel`).
   static let barPadding: CGFloat = 12
   private static let minimumWidth: CGFloat = 480
@@ -244,17 +245,26 @@ struct PlayerBarCustomizer: View {
   }
 
   private func previewBar(_ fit: PlayerBarFit) -> some View {
-    HStack(spacing: CGFloat(metrics.gap)) {
+    // Same growth rule as the player: the capsule widens with the simulated row.
+    let field = CGFloat(PlayerBarLayout.stretchedInputWidth(fit: fit, rowWidth: Double(rowWidth),
+      leadingWidth: Double(Self.leadingWidth), metrics: metrics))
+    return HStack(spacing: CGFloat(metrics.gap)) {
       PlayerBarPreviewLeading().frame(width: Self.leadingWidth)
-      if fit.compactInput {
-        Image(systemName: "pencil.line").font(.system(size: 13, weight: .medium))
-          .frame(width: 32, height: 32).background(.white.opacity(0.18), in: Circle())
-          .transition(.opacity)
-      } else {
-        Text("发一条友善的弹幕").font(Theme.Font.caption2).foregroundStyle(.white.opacity(0.55))
-          .padding(.leading, 12).frame(width: CGFloat(metrics.inputWidth), height: 30, alignment: .leading)
-          .background(.white.opacity(0.12), in: Capsule())
-          .transition(.opacity)
+      Spacer(minLength: CGFloat(metrics.spacerMinimum))
+      // 弹幕开关 and the comment field, centred as in the player.
+      HStack(spacing: CGFloat(metrics.gap)) {
+        DanmakuSymbol().fill(Theme.onAccent).frame(width: 18, height: 18)
+          .frame(width: 32, height: 32).background(Circle().fill(Theme.accent))
+        if fit.compactInput {
+          Image(systemName: "pencil.line").font(.system(size: 13, weight: .medium))
+            .frame(width: 32, height: 32).background(.white.opacity(0.18), in: Circle())
+            .transition(.opacity)
+        } else {
+          Text("发一条友善的弹幕").font(Theme.Font.caption2).foregroundStyle(.white.opacity(0.55))
+            .padding(.leading, 12).frame(width: field, height: 30, alignment: .leading)
+            .background(.white.opacity(0.12), in: Capsule())
+            .transition(.opacity)
+        }
       }
       Spacer(minLength: CGFloat(metrics.spacerMinimum))
       ForEach(Array(fit.visible.enumerated()), id: \.element) { offset, item in
@@ -342,7 +352,7 @@ struct PlayerBarCustomizer: View {
             .buttonStyle(AppButtonStyle(role: .plain, size: .small))
         }
       }
-      Text("窗口变窄时，弹幕输入框先缩成按钮，右侧项目再从最左边一项开始依次收进「更多」；最靠右的项目保留得最久。")
+      Text("弹幕输入框随窗口宽度加宽（至行宽 36%，最多 560 pt）；窗口变窄时先缩成「发弹幕」按钮，右侧项目再从最左边一项开始依次收进「更多」，最靠右的项目保留得最久。")
         .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -384,7 +394,7 @@ struct PlayerBarCustomizer: View {
 
   private var footer: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text("固定在左侧：播放、下一个、时间、弹幕开关、弹幕输入框。")
+      Text("固定区：左侧播放、下一个、时间；居中的弹幕开关与弹幕输入框；最右「更多」。")
       Text("「更多」菜单固定在最右，最后一项是「自定义控制条…」。直播间会跳过不支持的项目。")
     }.font(Theme.Font.caption).foregroundStyle(Theme.tertiaryText(scheme))
   }
@@ -575,7 +585,7 @@ private struct PlayerBarBackdrop: View {
   }
 }
 
-/// 播放、下一个、时间、弹幕开关, drawn like the player's but inert.
+/// 播放、下一个、时间, drawn like the player's but inert.
 private struct PlayerBarPreviewLeading: View {
   var body: some View {
     HStack(spacing: 6) {
@@ -584,9 +594,7 @@ private struct PlayerBarPreviewLeading: View {
       Image(systemName: "forward.end.fill").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32)
       Text("06:12 / 18:24").font(Theme.Font.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.86))
         .lineLimit(1).frame(width: 96)
-      DanmakuSymbol().fill(Theme.onAccent).frame(width: 18, height: 18)
-        .frame(width: 32, height: 32).background(Circle().fill(Theme.accent))
-    }.accessibilityElement(children: .ignore).accessibilityLabel("固定在左侧：播放、下一个、时间、弹幕开关")
+    }.accessibilityElement(children: .ignore).accessibilityLabel("固定在左侧：播放、下一个、时间")
   }
 }
 

@@ -474,6 +474,67 @@ struct PlayerChapterButton: View {
   }
 }
 
+/// 「分集 · N/M ›」 after the chapter entry; opens the part list to jump between 分P of the
+/// same 投稿. The standalone window and full screen have no side panel, so this control-bar
+/// menu is the only way to see the other parts there.
+struct PlayerPartsButton: View {
+  let parts: [VideoPart]
+  var currentCID: Int64?
+  @Binding var shown: Bool
+  let select: (VideoPart) -> Void
+  @Environment(\.playerControlBarPosition) private var position
+  private var currentIndex: Int? { parts.firstIndex { $0.cid == currentCID } }
+  var body: some View {
+    Button { shown.toggle() } label: {
+      HStack(spacing: 5) {
+        Text("分集").foregroundStyle(.white.opacity(0.6))
+        Text(currentIndex.map { "\($0 + 1)/\(parts.count)" } ?? "\(parts.count)")
+          .monospacedDigit()
+        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+      }
+      .font(Theme.Font.caption).foregroundStyle(.white.opacity(0.9)).fixedSize(horizontal: false, vertical: true)
+    }
+    .buttonStyle(PlayerControlButtonStyle(size: 28, horizontalPadding: 10))
+    .help("分集").accessibilityLabel("分集：第 \(currentIndex.map { $0 + 1 } ?? 1) 个，共 \(parts.count) 个")
+    .demoAnchor("parts")
+    .popover(isPresented: $shown, arrowEdge: position == .top ? .bottom : .top) {
+      ScrollView {
+        PlayerPartsList(parts: parts, currentCID: currentCID, select: { select($0); shown = false })
+      }.frame(width: 320).frame(maxHeight: 420)
+    }
+  }
+}
+
+/// The part rows inside the 分集 popover: number, title and duration; the playing part is marked.
+struct PlayerPartsList: View {
+  let parts: [VideoPart]
+  var currentCID: Int64?
+  let select: (VideoPart) -> Void
+  @Environment(\.colorScheme) private var scheme
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("分集").font(Theme.Font.headline)
+      ForEach(parts) { part in
+        Button { select(part) } label: {
+          HStack(spacing: 10) {
+            Text("\(part.page)").font(Theme.Font.caption.monospacedDigit())
+              .foregroundStyle(Theme.secondaryText(scheme)).frame(minWidth: 16)
+            Text(part.title).font(Theme.Font.body).lineLimit(2)
+            Spacer(minLength: 0)
+            if part.duration > 0 {
+              Text(PlaybackTimeline.format(Double(part.duration)))
+                .font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.secondaryText(scheme))
+            }
+            if part.cid == currentCID {
+              Image(systemName: "play.fill").font(.system(size: 10)).foregroundStyle(Theme.accentText(scheme))
+            }
+          }.padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(SidebarRowStyle(selected: part.cid == currentCID))
+      }
+    }.font(Theme.Font.body).foregroundStyle(Theme.text(scheme)).padding(12)
+  }
+}
+
 /// The 3pt 流光 line along the bottom edge while the controls are hidden (设置 › 底部进度条).
 struct PlaybackProgressBar: View {
   @ObservedObject var clock: PlaybackClock

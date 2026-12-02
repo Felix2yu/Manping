@@ -175,14 +175,20 @@ private struct PlayerChromeFade: ViewModifier {
 
 /// A compact dark panel. It floats by default, or meets the selected stage edge without resizing
 /// the picture. Its solid fill does not use Liquid Glass, so focus cannot turn it pale.
+/// At the top edge in a window whose traffic lights overlay the content (the standalone playback
+/// window), the content starts to their right (`playerTopBarContentInset`); the fill stays full
+/// width so the lights sit on the black bar.
 struct PlayerControlPanel<Content: View>: View {
   let chrome: PlayerChromeState
   var position: PlayerControlBarPosition = .floating
+  @Environment(\.playerTopBarContentInset) private var topContentInset
   @ViewBuilder var content: Content
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: position == .floating ? PlayerPanelLayout.radius : 0, style: .continuous)
+    let leadingInset = position == .top ? topContentInset : 0
     VStack(spacing: PlayerPanelLayout.spacing) { content }
-      .padding(.horizontal, PlayerPanelLayout.padding)
+      .padding(.leading, PlayerPanelLayout.padding + leadingInset)
+      .padding(.trailing, PlayerPanelLayout.padding)
       .padding(.top, PlayerPanelLayout.topPadding)
       .padding(.bottom, PlayerPanelLayout.bottomPadding)
       .foregroundStyle(.white)
@@ -206,6 +212,18 @@ extension EnvironmentValues {
   }
 }
 
+/// Extra leading space for the top-positioned bar's content, so it clears the window's traffic
+/// lights (the standalone playback window sets it while windowed; 0 everywhere else).
+struct PlayerTopBarContentInsetKey: EnvironmentKey {
+  static let defaultValue: CGFloat = 0
+}
+extension EnvironmentValues {
+  var playerTopBarContentInset: CGFloat {
+    get { self[PlayerTopBarContentInsetKey.self] }
+    set { self[PlayerTopBarContentInsetKey.self] = newValue }
+  }
+}
+
 /// The panel's content row. What fits it is `PlayerBarLayout.fit` (设置 › 控制条): the comment
 /// field shrinks to a button first, then the right group folds into 「更多」 from its left end.
 struct PlayerPanelLayout: Equatable {
@@ -217,14 +235,20 @@ struct PlayerPanelLayout: Equatable {
   static let topPadding: CGFloat = 6
   static let bottomPadding: CGFloat = 8
   static let radius: CGFloat = Theme.Radius.md
+  /// Extra leading content inset for the top-positioned bar in the standalone playback window:
+  /// the traffic lights end near x = 69, and with the panel's own `padding` the content then
+  /// starts at 76. The main window's toolbar already clears them; full screen hides them.
+  static let topTrafficLightInset: CGFloat = 64
   /// Width of the panel's content row.
   let width: CGFloat
   init(stageWidth: CGFloat) {
     self.init(stageWidth: stageWidth, position: .floating)
   }
-  init(stageWidth: CGFloat, position: PlayerControlBarPosition) {
+  init(stageWidth: CGFloat, position: PlayerControlBarPosition, topContentInset: CGFloat = 0) {
     let inset = position == .floating ? Self.inset : 0
-    width = max(0, stageWidth - inset * 2 - Self.padding * 2)
+    // At the top of a windowed standalone player the content starts right of the traffic lights.
+    let leading = position == .top ? topContentInset : 0
+    width = max(0, stageWidth - inset * 2 - Self.padding * 2 - leading)
   }
   /// The time readout goes last, only when even the folded row would not fit.
   var showsTime: Bool { width >= 400 }
@@ -601,10 +625,11 @@ extension PlayerBarPage.Slot {
   }
 }
 
-/// The panel's button row: the page's fixed left group (播放、下一个、时间、弹幕开关), the comment
-/// field, the viewer's right group as far as it fits, and 「更多」 on the far right. When the row is
-/// short the comment field becomes a 「发弹幕」 button first, then the right group folds into
-/// 「更多」 from its left end (`PlayerBarLayout.fit`, the same rule as the settings preview).
+/// The panel's button row: the page's fixed left group (播放、下一个、时间、章节…), the 弹幕开关
+/// and comment field centred between two spacers, the viewer's right group as far as it fits, and
+/// 「更多」 on the far right. When the row is short the comment field becomes a 「发弹幕」 button
+/// first, then the right group folds into 「更多」 from its left end (`PlayerBarLayout.fit`, the
+/// same rule as the settings preview).
 struct PlayerBarRow<Leading: View>: View {
   @ObservedObject var model: AppModel
   @ObservedObject var player: PlayerModel
@@ -617,6 +642,8 @@ struct PlayerBarRow<Leading: View>: View {
   @Binding var composeShown: Bool
   /// The page-specific comment field; omitted when interaction is unavailable.
   var input: (() -> AnyView)? = nil
+  /// False where the field carries its own fixed width (the live composer).
+  var stretchInput = true
   var externalComposePopover = false
   var inputWidth: Double = 180
   /// The page's own 「更多」 entries, after the items that are not on the bar.
@@ -636,13 +663,26 @@ struct PlayerBarRow<Leading: View>: View {
 
   var body: some View {
     let items = store.items.filter { page.supported.contains($0) }
+    let widthOf: (PlayerBarItem) -> Double = { page.widths[$0] ?? metrics.width(of: $0) }
     let fit = PlayerBarLayout.fit(items, rowWidth: Double(layout.width), leadingWidth: Double(leadingWidth),
-      hasInput: input != nil, metrics: metrics, width: { page.widths[$0] ?? metrics.width(of: $0) })
+      hasInput: input != nil, metrics: metrics, width: widthOf)
+    // The field grows into the fit's slack (up to a share of the row), so a wide window gets
+    // a wide capsule instead of a fixed one; the spacers take whatever the cap declines.
+    let fieldWidth = CGFloat(stretchInput
+      ? PlayerBarLayout.stretchedInputWidth(fit: fit, rowWidth: Double(layout.width),
+        leadingWidth: Double(leadingWidth), metrics: metrics, width: widthOf)
+      : metrics.inputWidth)
     HStack(spacing: 6) {
       HStack(spacing: 6) { leading() }.fixedSize()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leadingWidth = $0 }
-      if let input {
-        if fit.compactInput { composeButton(input) } else { input().padding(.leading, 2) }
+      Spacer(minLength: 6)
+      // 弹幕开关 and the comment field, centred between the two groups. The field keeps the
+      // width `PlayerBarLayout` budgets for it, so the group's extent is exact.
+      HStack(spacing: 6) {
+        DanmakuToggleButton(enabled: $player.commentsEnabled) { danmakuShown = true }
+        if let input {
+          if fit.compactInput { composeButton(input) } else { input().frame(width: fieldWidth) }
+        }
       }
       Spacer(minLength: 6)
       ForEach(fit.visible, id: \.self) { item in control(item).demoAnchor("bar.\(item.rawValue)") }

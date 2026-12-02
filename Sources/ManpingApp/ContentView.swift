@@ -498,6 +498,10 @@ private struct DetachedPlaybackLayout: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       // The standalone window always uses the edge-to-edge player presentation.
       .environment(\.immersivePlayback, true)
+      // Windowed, its traffic lights sit over the content: the top control bar starts to
+      // their right. Full screen has no lights.
+      .environment(\.playerTopBarContentInset,
+        model.playbackWindowFullScreen ? 0 : PlayerPanelLayout.topTrafficLightInset)
       .background(Theme.stage)
       .overlay(alignment: .top) {
         if !model.playbackWindowFullScreen {

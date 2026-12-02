@@ -98,9 +98,11 @@ final class PlayerBarLayoutTests: XCTestCase {
   private let metrics = PlayerBarLayout.Metrics()
   /// Width the right group needs: each item plus one gap.
   private func need(_ items: [PlayerBarItem]) -> Double { items.reduce(0) { $0 + metrics.width(of: $1) + metrics.gap } }
-  /// Fixed part of the row besides the items, with the comment field at `input` (nil: none).
+  /// Fixed part of the row besides the items: the left group, the two spacers and their four
+  /// gaps, the centred 弹幕开关 (+ comment field at `input`, nil: none) and 「更多」.
   private func fixed(leading: Double, input: Double?) -> Double {
-    leading + (input.map { metrics.gap + $0 } ?? 0) + metrics.gap + metrics.spacerMinimum + metrics.gap + metrics.moreWidth
+    leading + metrics.gap * 4 + metrics.spacerMinimum * 2 + metrics.danmakuToggleWidth
+      + (input.map { metrics.gap + $0 } ?? 0) + metrics.moreWidth
   }
 
   func testEverythingFitsInAWideRow() {
@@ -162,8 +164,45 @@ final class PlayerBarLayoutTests: XCTestCase {
     let empty = PlayerBarLayout.fit([], rowWidth: 600, leadingWidth: 200, hasInput: true)
     XCTAssertEqual(empty.visible, [])
     XCTAssertFalse(empty.compactInput)
-    let wide = PlayerBarLayout.fit([.network, .volume], rowWidth: 200 + 6 + 6 + 6 + 32 + 38 + 40, leadingWidth: 200,
+    // Fixed (no input) + room for 音量 alone, plus slack too small for 画质 beside it.
+    let row = fixed(leading: 200, input: nil) + need([.volume]) + 40
+    let wide = PlayerBarLayout.fit([.network, .volume], rowWidth: row, leadingWidth: 200,
       hasInput: false, width: { $0 == .network ? 110 : 32 })
     XCTAssertEqual(wide.hidden, [.network])
+  }
+
+  func testTheCentredGroupClaimsItsOwnRoom() {
+    // With the field the fixed part grows by the gap before it plus its width.
+    let without = fixed(leading: 230, input: nil)
+    let with = fixed(leading: 230, input: metrics.inputWidth)
+    XCTAssertEqual(with - without, metrics.gap + metrics.inputWidth)
+    // A row sized for the 「发弹幕」 button cannot show the field full width.
+    let row = fixed(leading: 230, input: metrics.compactInputWidth) + need([.fullscreen]) + 10
+    let fit = PlayerBarLayout.fit([.fullscreen], rowWidth: row, leadingWidth: 230, hasInput: true)
+    XCTAssertTrue(fit.compactInput)
+    XCTAssertEqual(fit.visible, [.fullscreen])
+  }
+
+  func testTheFieldGrowsWithTheRowUpToACap() {
+    let items: [PlayerBarItem] = [.fullscreen]
+    let leading = 200.0
+    func stretched(_ row: Double) -> Double {
+      let fit = PlayerBarLayout.fit(items, rowWidth: row, leadingWidth: leading, hasInput: true)
+      return PlayerBarLayout.stretchedInputWidth(fit: fit, rowWidth: row, leadingWidth: leading)
+    }
+    let exact = fixed(leading: leading, input: metrics.inputWidth) + need(items)
+    XCTAssertEqual(stretched(exact), metrics.inputWidth, accuracy: 0.01, "no slack keeps the base width")
+    XCTAssertEqual(stretched(exact + 5), metrics.inputWidth + 5, accuracy: 0.01, "slack widens the field")
+    // The share of the row caps it before the absolute maximum…
+    XCTAssertEqual(stretched(1000), metrics.inputWidthFraction * 1000, accuracy: 0.01)
+    // …and the absolute maximum binds on very wide rows.
+    let veryWide = metrics.inputWidthMaximum / metrics.inputWidthFraction + 1000
+    XCTAssertEqual(stretched(veryWide), metrics.inputWidthMaximum, accuracy: 0.01)
+    // A compact field has no width to stretch.
+    let tight = fixed(leading: leading, input: metrics.compactInputWidth) + need(items) - 1
+    let compact = PlayerBarLayout.fit(items, rowWidth: tight, leadingWidth: leading, hasInput: true)
+    XCTAssertTrue(compact.compactInput)
+    XCTAssertEqual(PlayerBarLayout.stretchedInputWidth(fit: compact, rowWidth: tight, leadingWidth: leading),
+      metrics.compactInputWidth)
   }
 }

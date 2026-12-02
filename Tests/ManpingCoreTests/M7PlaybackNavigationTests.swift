@@ -88,4 +88,21 @@ final class M7PlaybackNavigationTests: XCTestCase {
     XCTAssertEqual(PlaybackNavigation.next(details: detail, current: current, playlist: [before, current, after], playlistIndex: nil,
       endWithPlaylist: false, autoNextRelated: false), .playlistNext)
   }
+
+  /// 分P连播和列表连播是两个独立开关：分P目标只看 autoNextPart，其它目标只看 autoNext。
+  func testAutoAdvanceSwitchesAreIndependentPerTarget() {
+    for autoNext in [true, false] {
+      for autoNextPart in [true, false] {
+        XCTAssertEqual(PlaybackNavigation.shouldAutoAdvance(.part(parts[1]),
+          autoNext: autoNext, autoNextPart: autoNextPart), autoNextPart)
+        XCTAssertEqual(PlaybackNavigation.shouldAutoAdvance(.playlistNext,
+          autoNext: autoNext, autoNextPart: autoNextPart), autoNext)
+        XCTAssertEqual(PlaybackNavigation.shouldAutoAdvance(.video(after),
+          autoNext: autoNext, autoNextPart: autoNextPart), autoNext)
+        // 没有下一个目标时两个开关都不触发倒计时。
+        XCTAssertFalse(PlaybackNavigation.shouldAutoAdvance(.none,
+          autoNext: autoNext, autoNextPart: autoNextPart))
+      }
+    }
+  }
 }

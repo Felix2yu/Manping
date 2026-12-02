@@ -36,6 +36,7 @@ struct VideoDetailPage: View {
   @FocusState private var danmakuFocused: Bool
   @State private var shortcutRegistration = UUID()
   @State private var chaptersShown = false
+  @State private var partsShown = false
   @State private var videoShot: VideoShot?
   @State private var likeFeedback: LikeFeedback?
 
@@ -271,7 +272,7 @@ struct VideoDetailPage: View {
   /// Paused, a popover open, typing a comment or scrubbing: the controls stay up.
   private var controlsPinned: Bool {
     fixturePlayback || PlaybackTimeline.debugHover != nil || displayPaused || showingVolume ||
-      danmakuSettingsShown || networkShown || composeShown || chaptersShown || scrubbing || !features.input.isEmpty
+      danmakuSettingsShown || networkShown || composeShown || chaptersShown || partsShown || scrubbing || !features.input.isEmpty
       || model.bookmarkNotice != nil
   }
   private var controlsShown: Bool { chrome.visible || controlsPinned }
@@ -281,6 +282,7 @@ struct VideoDetailPage: View {
   private var controlBarPosition: PlayerControlBarPosition {
     PlayerControlBarPosition(settings: model.appSettings)
   }
+  @Environment(\.playerTopBarContentInset) private var topBarContentInset
   private var playerPanel: some View {
     // Controls float over the stage so showing them never resizes the GL layer. They fade
     // instead of being removed, so menus and popovers anchored to them stay open.
@@ -367,7 +369,8 @@ struct VideoDetailPage: View {
     model.manifest?.video.filter { ["http", "https"].contains($0.url.scheme ?? "") && $0.url.host != nil } ?? []
   }
   private var playerControls: some View {
-    let layout = PlayerPanelLayout(stageWidth: stageWidth, position: controlBarPosition)
+    let layout = PlayerPanelLayout(stageWidth: stageWidth, position: controlBarPosition,
+      topContentInset: topBarContentInset)
     return PlayerControlPanel(chrome: chrome, position: controlBarPosition) {
       PlaybackTimeline(clock: player.clock, duration: displayDuration, override: fixturePlayback ? fixtureTime : nil,
         preview: videoShot, density: timelineDensity,
@@ -406,7 +409,11 @@ struct VideoDetailPage: View {
             if fixturePlayback { fixtureTime = position } else { player.seek(position) }
           }
         }
-        DanmakuToggleButton(enabled: $player.commentsEnabled) { danmakuSettingsShown = true }
+        if layout.showsTime, let details, details.parts.count > 1 {
+          PlayerPartsButton(parts: details.parts, currentCID: model.selected?.cid, shown: $partsShown) { part in
+            model.openPart(part)
+          }
+        }
       }
       if let message = features.message {
         Text(message).font(Theme.Font.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)

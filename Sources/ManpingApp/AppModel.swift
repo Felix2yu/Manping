@@ -2519,8 +2519,17 @@ import WebKit
     else { return }
     endPrompted = true
     cancelNextPlayback()
-    // 自动连播 off: stop at the end of the clip and wait for an explicit choice.
-    guard appSettings.bool(.autoNext) else { return }
+    // 分P连播有自己的开关；番剧、列表、合集、相关仍由「播完后自动播放下一个」控制。
+    // 关掉分P连播时停在当前P结尾，不跳过剩余P直接进列表。
+    let allowed: Bool
+    if pgcPlayback != nil {
+      allowed = appSettings.bool(.autoNext)
+    } else {
+      allowed = PlaybackNavigation.shouldAutoAdvance(
+        videoNavigation(),
+        autoNext: appSettings.bool(.autoNext), autoNextPart: appSettings.bool(.autoNextPart))
+    }
+    guard allowed else { return }
     if appSettings.bool(.skipNextPrompt) {
       playNext()
       return

@@ -77,6 +77,7 @@ public enum PlayerBarDrop: Equatable, Sendable {
 
 /// What fits the panel's row: the comment field first shrinks to a 「发弹幕」 button, then the
 /// right group folds into 「更多」 from its leftmost item, so the rightmost item stays longest.
+/// The row is `[左组] [空] [弹幕开关 · 输入框居中] [空] [右组…] [更多]`.
 public struct PlayerBarFit: Equatable, Sendable {
   public let visible: [PlayerBarItem]
   public let hidden: [PlayerBarItem]
@@ -153,8 +154,14 @@ public enum PlayerBarLayout {
     /// The comment field at a comfortable width, and the 「发弹幕」 button it shrinks to.
     public var inputWidth: Double = 180
     public var compactInputWidth: Double = 32
-    /// The spacer between the left group and the right group never gets narrower than this.
+    /// 弹幕开关, the left half of the centred group.
+    public var danmakuToggleWidth: Double = 32
+    /// Either spacer around the centred group never gets narrower than this.
     public var spacerMinimum: Double = 6
+    /// The comment field grows into the fit's slack up to this share of the row, and never
+    /// past `inputWidthMaximum`, so a wide window gets a wide capsule without it taking over.
+    public var inputWidthFraction: Double = 0.36
+    public var inputWidthMaximum: Double = 560
     public init() {}
 
     public func width(of item: PlayerBarItem) -> Double {
@@ -166,17 +173,23 @@ public enum PlayerBarLayout {
     }
   }
 
-  /// Which items fit a row `rowWidth` wide whose fixed left group (without the comment field) is
-  /// `leadingWidth`. `hasInput` is false where there is no comment field (live rooms).
+  /// Which items fit a row `rowWidth` wide whose fixed left group (播放、下一个、时间…) is
+  /// `leadingWidth`. `hasInput` is false where there is no comment field (live rooms without the
+  /// bar composer). The 弹幕开关 sits with the input in the centred group.
   ///
-  /// The row is laid out as `[leading] [input] [spacer] [item]… [更多]` with `gap` between
-  /// neighbours, so the right group needs `width + gap` per item.
+  /// The row is laid out as `[leading] [spacer] [弹幕开关 input] [spacer] [item]… [更多]` with
+  /// `gap` between neighbours, so the right group needs `width + gap` per item and the fixed
+  /// part claims `2 · spacerMinimum + 4 · gap` for the two spacers and their four gaps.
   public static func fit(_ items: [PlayerBarItem], rowWidth: Double, leadingWidth: Double, hasInput: Bool,
     metrics: Metrics = Metrics(), width: ((PlayerBarItem) -> Double)? = nil) -> PlayerBarFit {
     let widthOf = width ?? metrics.width(of:)
+    /// The centred group: 弹幕开关, then the comment field (or its 「发弹幕」 stand-in).
+    func centre(input: Double?) -> Double {
+      metrics.danmakuToggleWidth + (input.map { metrics.gap + $0 } ?? 0)
+    }
     func room(input: Double?) -> Double {
-      rowWidth - leadingWidth - (input.map { metrics.gap + $0 } ?? 0)
-        - metrics.gap - metrics.spacerMinimum - metrics.gap - metrics.moreWidth
+      rowWidth - leadingWidth - centre(input: input)
+        - metrics.gap * 4 - metrics.spacerMinimum * 2 - metrics.moreWidth
     }
     let needed = items.reduce(0) { $0 + widthOf($1) + metrics.gap }
     if hasInput, needed <= room(input: metrics.inputWidth) + 0.5 {
@@ -192,5 +205,22 @@ public enum PlayerBarLayout {
       first = index
     }
     return PlayerBarFit(visible: Array(items[first...]), hidden: Array(items[..<first]), compactInput: hasInput)
+  }
+
+  /// The comment field's drawn width in a row whose fit keeps it full size: the base width
+  /// plus whatever slack the fit left after the fixed groups, capped at a share of the row
+  /// (and the absolute maximum) so a very wide window doesn't stretch it across the bar.
+  /// The two spacers absorb whatever the cap declines. `fit.compactInput` has no field.
+  public static func stretchedInputWidth(fit: PlayerBarFit, rowWidth: Double, leadingWidth: Double,
+    metrics: Metrics = Metrics(), width: ((PlayerBarItem) -> Double)? = nil) -> Double {
+    guard !fit.compactInput else { return metrics.compactInputWidth }
+    let widthOf = width ?? metrics.width(of:)
+    let right = fit.visible.reduce(0.0) { $0 + widthOf($1) + metrics.gap } + metrics.moreWidth
+    let slack = rowWidth - leadingWidth - right
+      - metrics.gap * 4 - metrics.spacerMinimum * 2
+      - metrics.danmakuToggleWidth - metrics.gap - metrics.inputWidth
+    guard slack > 0 else { return metrics.inputWidth }
+    let cap = min(metrics.inputWidthFraction * rowWidth, metrics.inputWidthMaximum)
+    return min(metrics.inputWidth + slack, max(metrics.inputWidth, cap))
   }
 }

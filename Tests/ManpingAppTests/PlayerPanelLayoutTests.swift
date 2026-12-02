@@ -80,6 +80,14 @@ import ManpingCore
     XCTAssertEqual(PlayerPanelLayout(stageWidth: 100, position: .bottom).width, 76)
   }
 
+  func testTopContentInsetNarrowsTheRowOnlyAtTheTop() {
+    // The standalone window's traffic lights: the top bar's content starts to their right.
+    XCTAssertEqual(PlayerPanelLayout(stageWidth: 900, position: .top, topContentInset: 64).width, 812)
+    XCTAssertEqual(PlayerPanelLayout(stageWidth: 900, position: .bottom, topContentInset: 64).width, 876)
+    XCTAssertEqual(PlayerPanelLayout(stageWidth: 900, position: .floating, topContentInset: 64).width, 860)
+    XCTAssertGreaterThan(PlayerPanelLayout.topTrafficLightInset, 0)
+  }
+
   func testChromeDelayCanChangeWithoutRecreatingVisibilityState() {
     let chrome = PlayerChromeState(idleDelay: 1.5)
     defer { chrome.stop() }
