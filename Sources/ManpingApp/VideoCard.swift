@@ -110,9 +110,18 @@ struct VideoCover: View {
   var bvid: String? = nil
   var watchedCompact = false
   @Environment(\.watchHistory) private var watchHistory
+  @State private var hovered = false
 
   var body: some View {
-    VideoCoverImage(url: url)
+    Group {
+      if let watchHistory, let bvid {
+        WatchedCoverSurface(store: watchHistory, bvid: bvid, hovered: hovered) {
+          VideoCoverImage(url: url)
+        }
+      } else {
+        VideoCoverImage(url: url)
+      }
+    }
       .overlay(alignment: .topLeading) {
         if let recommendationReason, !recommendationReason.isEmpty {
           RecommendBadge(text: recommendationReason).padding(8).padding(.trailing, 40)
@@ -130,6 +139,7 @@ struct VideoCover: View {
       .overlay(alignment: .bottom) {
         if let watchHistory, let bvid { WatchProgressBar(store: watchHistory, bvid: bvid) }
       }
+      .onHover { hovered = $0 }
       .onAppear { if let bvid { watchHistory?.request(bvid) } }
   }
 
@@ -150,6 +160,30 @@ struct VideoCover: View {
   }
 }
 
+/// FreeTube-style watched artwork: desaturated and dimmed at rest, full colour while
+/// hovered. Only the picture is affected; the badges and progress bar stay crisp.
+private struct WatchedCoverSurface<Content: View>: View {
+  @ObservedObject var store: WatchHistoryStore
+  let bvid: String
+  let hovered: Bool
+  let content: Content
+
+  init(store: WatchHistoryStore, bvid: String, hovered: Bool, @ViewBuilder content: () -> Content) {
+    self.store = store
+    self.bvid = bvid
+    self.hovered = hovered
+    self.content = content()
+  }
+
+  var body: some View {
+    let dimmed = store.record(bvid)?.watched == true && !hovered
+    content
+      .grayscale(dimmed ? 0.85 : 0)
+      .brightness(dimmed ? -0.12 : 0)
+      .animation(Theme.hoverAnimation, value: dimmed)
+  }
+}
+
 struct VideoCard: View {
   let video: Video
   var action: () -> Void
@@ -157,6 +191,8 @@ struct VideoCard: View {
   var menuExtra: AnyView? = nil
   var filterRecommendation: ((RecommendationRuleKind) -> Void)?
   var hideRecommendation: (() -> Void)?
+  /// The UP 主 space shows when a submission was published; other feeds use relative time.
+  var showPublishDate = false
   @Environment(\.colorScheme) private var scheme
   var body: some View {
     // Cover and title play; the UP 主 name opens their space, as on Bilibili.
@@ -179,16 +215,26 @@ struct VideoCard: View {
       }
   }
 
-  /// The subtitle stands in for the time when the feed gives one.
+  /// The subtitle stands in for the time when the feed gives one; the UP 主 space
+  /// prefers the actual publication date so submissions can be ordered by eye.
   private var metadata: String {
     var parts: [String] = []
-    if let subtitle = video.subtitle, !subtitle.isEmpty {
+    if showPublishDate, let publishedAt = video.publishedAt, publishedAt > 0 {
+      parts.append(Self.date.string(from: Date(timeIntervalSince1970: Double(publishedAt))))
+    } else if let subtitle = video.subtitle, !subtitle.isEmpty {
       parts.append(subtitle)
     } else if let publishedAt = video.publishedAt, publishedAt > 0 {
       parts.append(Self.relative.localizedString(for: Date(timeIntervalSince1970: Double(publishedAt)), relativeTo: .now))
     }
     return parts.joined(separator: " · ")
   }
+
+  private static let date: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "zh_CN")
+    formatter.dateFormat = "yyyy-MM-dd"
+    return formatter
+  }()
 
   private static let relative: RelativeDateTimeFormatter = {
     let formatter = RelativeDateTimeFormatter()

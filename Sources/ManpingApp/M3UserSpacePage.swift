@@ -298,7 +298,9 @@ struct M3UserSpacePage: View {
   private func videoGrid(_ entries: [LibraryEntry]) -> some View {
     LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.gridMinimum), spacing: Theme.gridSpacing)], spacing: Theme.gridSpacing) {
       ForEach(entries) { entry in
-        if case .video(let video) = entry.destination { VideoCard(video: video) { model.open(video) } }
+        if case .video(let video) = entry.destination {
+          VideoCard(video: video, action: { model.open(video) }, showPublishDate: true)
+        }
       }
     }
   }
