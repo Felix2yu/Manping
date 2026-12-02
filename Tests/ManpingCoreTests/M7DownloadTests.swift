@@ -4,6 +4,28 @@ import XCTest
 @testable import ManpingCore
 
 final class M7DownloadTests: XCTestCase {
+  func testNamingTemplateDefaultAndPlaceholders() {
+    let context = DownloadNamingContext(up: "山野记录", title: "走进山野", bvid: "BV1abc",
+      cid: 100, page: 2, publishedAt: 1_760_000_000)
+    XCTAssertEqual(DownloadNaming.stem(template: "", context: context), "【山野记录】走进山野 P2")
+    XCTAssertEqual(DownloadNaming.stem(template: DownloadNaming.defaultTemplate, context: context),
+      "【山野记录】走进山野 P2")
+    XCTAssertEqual(
+      DownloadNaming.stem(template: "【{up}】{title}-{date}", context: context),
+      "【山野记录】走进山野-2025-10-09 P2")
+    XCTAssertEqual(DownloadNaming.stem(template: "{bvid}-{cid}", context: context), "BV1abc-100")
+    XCTAssertEqual(DownloadNaming.stem(template: "{page} {unknown}", context: context), "2 {unknown}")
+  }
+  func testNamingTemplateSanitizesAndFallsBack() {
+    let context = DownloadNamingContext(up: "A/B:C", title: " 标题\n*? ", bvid: "BV1abc", cid: 9)
+    XCTAssertEqual(DownloadNaming.stem(template: "{up} {title}", context: context), "A B C 标题")
+    let empty = DownloadNamingContext(up: "", title: "", bvid: "BV1abc", cid: 9)
+    XCTAssertEqual(DownloadNaming.stem(template: "{up} {title}", context: empty), "BV1abc-9")
+    let long = DownloadNamingContext(up: String(repeating: "长", count: 200), title: "标题",
+      bvid: "BV1abc", cid: 9)
+    let stem = DownloadNaming.stem(template: "{up} {title}", context: long)
+    XCTAssertLessThanOrEqual(stem.utf8.count, DownloadNaming.maxBytes)
+  }
   func testLegacyPayloadAndOptionalPlanRoundTrip() throws {
     let old = Data(#"{"id":"old","bvid":"BVfixture","title":"Old","state":"downloading","progress":0.3,"output":"","error":""}"#.utf8)
     var record = try JSONDecoder().decode(DownloadRecord.self, from: old)

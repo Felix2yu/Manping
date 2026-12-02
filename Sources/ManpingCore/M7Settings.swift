@@ -82,6 +82,7 @@ public enum MacSettingKey: String, CaseIterable, Sendable {
   case cacheSeconds = "Manping.cacheSeconds", diskCache = "Manping.diskCache", diskCacheDirectory = "Manping.diskCacheDirectory"
   case maxVolume = "Manping.maxVolume", screenshotDirectory = "Manping.screenshotDirectory", screenshotAction = "Manping.screenshotAction"
   case downloadDirectory = "Manping.downloadDirectory", downloadDanmaku = "Manping.downloadDanmaku"
+  case downloadNamingTemplate = "Manping.downloadNamingTemplate"
   case filterAISubtitle = "Manping.filterAISubtitle", openDownloadFolder = "Manping.openDownloadFolder"
   case externalBBDown = "Manping.externalBBDown", copyDownloadCommand = "Manping.copyDownloadCommand", bbdownPath = "Manping.bbdownPath"
   case navPopular = "Manping.navPopular", navMoment = "Manping.navMoment"
@@ -266,6 +267,7 @@ public enum MacSettingsCatalog {
     .init(.adaptiveQuality, .network, "缓冲", "网络较差时降低画质", "多次卡顿且带宽低于当前码率时，自动降低一档画质。", .toggle, .bool(true)),
     // 下载与截图
     .init(.downloadDirectory, .download, "下载", "下载位置", "使用内置的留影引擎下载视频、音频、弹幕和字幕。", .directory, .text("")),
+    .init(.downloadNamingTemplate, .download, "下载", "文件名模板", "默认按「【UP 主】投稿名」命名；可用占位符见输入框提示。", .text, .text(DownloadNaming.defaultTemplate)),
     .init(.downloadDanmaku, .download, "下载", "同时下载弹幕", "随视频保存一份 XML 弹幕文件。", .toggle, .bool(false)),
     .init(.filterAISubtitle, .download, "下载", "隐藏 AI 字幕", "下载和选择字幕时不列出 AI 生成的字幕。", .toggle, .bool(true)),
     .init(.openDownloadFolder, .download, "下载", "下载完成后在 Finder 中显示", "", .toggle, .bool(true)),

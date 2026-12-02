@@ -66,7 +66,7 @@ import SwiftUI
           let directory = URL(fileURLWithPath: options.directory).resolvingSymlinksInPath()
           try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
           try await exportDanmaku(cid: options.cid, directory: directory,
-            stem: record.bvid + "-" + String(options.cid ?? 0), snapshot: snapshot)
+            stem: options.stem ?? (record.bvid + "-" + String(options.cid ?? 0)), snapshot: snapshot)
           current.state = "complete"; current.progress = 1; current.error = ""; try update(current)
           try? FileManager.default.removeItem(at: temporary)
           return
@@ -98,7 +98,7 @@ import SwiftUI
         let directory = URL(fileURLWithPath: options.directory).resolvingSymlinksInPath()
         do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
         catch { throw DownloadFailure.disk(operation: "创建下载目录", code: (error as NSError).code) }
-        let stem = record.bvid + "-" + String(options.cid ?? 0)
+        let stem = options.stem ?? (record.bvid + "-" + String(options.cid ?? 0))
         var output = directory.appendingPathComponent(stem + ".mp4")
         switch options.content {
         case .video:
@@ -158,7 +158,7 @@ import SwiftUI
         current.output = output.path
         if options.content == .video, options.includeDanmaku, let cid = video.cid {
           try await exportDanmaku(cid: cid, directory: directory,
-            stem: record.bvid + "-" + String(options.cid ?? 0), snapshot: snapshot)
+            stem: options.stem ?? (record.bvid + "-" + String(options.cid ?? 0)), snapshot: snapshot)
         }
         current.state = "complete"; current.progress = 1; current.output = output.path; try update(current)
         try? FileManager.default.removeItem(at: temporary)

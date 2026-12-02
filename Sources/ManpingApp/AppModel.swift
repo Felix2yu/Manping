@@ -3056,6 +3056,7 @@ import WebKit
       return
     }
     var choices: [(String, String, DownloadOptions)] = []
+    let namingTemplate = MacSettings.load(from: PerformanceEnvironment.defaults).text(.downloadNamingTemplate)
     if let playback = pgcPlayback, let current = playback.episode {
       let all = playback.details?.episodes ?? [current]
       let indices =
@@ -3069,7 +3070,12 @@ import WebKit
         choice.cid = all[index].cid
         choice.pages = [index + 1]
         choice.allPages = false
-        choices.append(("ep\(all[index].id)", all[index].title, choice))
+        let episode = all[index]
+        choice.stem = DownloadNaming.stem(template: namingTemplate, context: DownloadNamingContext(
+          up: playback.details?.season.title ?? "", title: episode.title,
+          bvid: episode.bvid.isEmpty ? "ep\(episode.id)" : episode.bvid,
+          cid: episode.cid, page: index + 1, publishedAt: playback.details?.season.publishedAt))
+        choices.append(("ep\(episode.id)", episode.title, choice))
       }
     } else if let video = selected {
       let parts = videoDetails?.parts ?? []
@@ -3082,6 +3088,9 @@ import WebKit
       if chosen.isEmpty && options.pages.isEmpty && !options.allPages {
         var choice = options
         choice.cid = video.cid
+        choice.stem = DownloadNaming.stem(template: namingTemplate, context: DownloadNamingContext(
+          up: video.author, title: video.title, bvid: source,
+          cid: video.cid, publishedAt: video.publishedAt))
         choices.append((source, video.title, choice))
       } else {
         for part in chosen {
@@ -3089,6 +3098,9 @@ import WebKit
           choice.cid = part.cid
           choice.pages = [part.page]
           choice.allPages = false
+          choice.stem = DownloadNaming.stem(template: namingTemplate, context: DownloadNamingContext(
+            up: video.author, title: "\(video.title) · \(part.title)", bvid: source,
+            cid: part.cid, page: part.page, publishedAt: video.publishedAt))
           choices.append((source, "\(video.title) · \(part.title)", choice))
         }
       }

@@ -955,11 +955,14 @@ struct SettingRow: View {
           step: step * unit.scale).labelsHidden()
       }
     case .text:
-      TextField("http://192.168.1.10:8899", text: Binding(
+      TextField(textPlaceholder, text: Binding(
         get: { settings.values.text(key) },
         set: { settings.set(key, .text($0)) }))
         .textFieldStyle(.roundedBorder).frame(width: 260, alignment: .trailing)
         .multilineTextAlignment(.trailing).labelsHidden()
+        .help(key == .downloadNamingTemplate
+          ? "可用占位符：{up} UP 主、{title} 标题、{bvid} BV 号、{cid} 分 P 编号、{page} 分 P 序号、{date} 投稿日期。未知占位符原样保留；多 P 未写 {page} 时自动补序号。"
+          : "")
     case .directory, .executable:
       HStack(spacing: 8) {
         Text(pathText).font(Theme.Font.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -982,6 +985,14 @@ struct SettingRow: View {
     case .number: 130
     case .directory, .executable: 360
     case .text, .choice: 260
+    }
+  }
+
+  private var textPlaceholder: String {
+    switch key {
+    case .historyServer: "http://192.168.1.10:8899"
+    case .downloadNamingTemplate: DownloadNaming.defaultTemplate
+    default: ""
     }
   }
 

@@ -82,7 +82,8 @@ public enum M3Fixture {
     return try? JSONSerialization.data(withJSONObject: ["code": 0, "data": data])
   }
   private static func uiVideo(_ index: Int) -> [String: Any] {
-    ["aid": 789 + index, "title": "本地视频 · \(index + 1)", "pic": "https://fixture.invalid/cover/\(index)",
+    ["aid": 789 + index, "bvid": "BV1sample\(String(format: "%03d", index))",
+      "title": "本地视频 · \(index + 1)", "pic": "https://fixture.invalid/cover/\(index)",
       "cid": 456 + index, "duration": 180 + index, "pubdate": 1_760_000_000 - index * 3600,
       "add_at": 1_760_000_000 - index * 3600, "owner": uiUser(10001), "stat": ["view": 120000 + index * 1000]]
   }

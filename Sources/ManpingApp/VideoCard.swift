@@ -176,10 +176,17 @@ private struct WatchedCoverSurface<Content: View>: View {
   }
 
   var body: some View {
-    let dimmed = store.record(bvid)?.watched == true && !hovered
+    let watched = store.record(bvid)?.watched == true
+    let dimmed = watched && !hovered
     content
-      .grayscale(dimmed ? 0.85 : 0)
-      .brightness(dimmed ? -0.12 : 0)
+      .grayscale(dimmed ? 0.95 : 0)
+      .brightness(dimmed ? -0.18 : 0)
+      .overlay {
+        if dimmed {
+          RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+            .fill(.black.opacity(0.22))
+        }
+      }
       .animation(Theme.hoverAnimation, value: dimmed)
   }
 }
@@ -295,16 +302,24 @@ struct WatchedBadge: View {
     if let record = store.record(bvid), record.watched {
       Group {
         if compact {
-          Image(systemName: "checkmark.circle.fill").font(.system(size: 16, weight: .semibold))
-            .padding(5).background(.black.opacity(0.62), in: Circle()).padding(7)
+          Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 18, weight: .bold))
+            .frame(width: 28, height: 28)
+            .background(.black.opacity(0.78), in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.4), lineWidth: 1))
+            .padding(7)
         } else {
-          HStack(spacing: 3) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 11, weight: .semibold))
-            Text("已看").font(.system(size: 11, weight: .medium))
-          }.padding(.horizontal, 8).padding(.vertical, 4)
-            .background(.black.opacity(0.62), in: Capsule()).padding(8)
+          HStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .bold))
+            Text("已看").font(.system(size: 14, weight: .bold))
+          }.foregroundStyle(.white)
+            .padding(.horizontal, 11).frame(height: 29)
+            .background(.black.opacity(0.82), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.38), lineWidth: 1))
+            .shadow(color: .black.opacity(0.28), radius: 5, y: 1)
+            .padding(9)
         }
-      }.foregroundStyle(.white).accessibilityLabel("已看")
+      }.accessibilityLabel("已看")
     }
   }
 }
