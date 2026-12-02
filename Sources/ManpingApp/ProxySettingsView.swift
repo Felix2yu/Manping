@@ -228,9 +228,6 @@ struct ProxySettingsCard: View {
   }
 
   private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-    HStack(spacing: 12) {
-      Text(title).font(Theme.Font.body).frame(width: Self.labelWidth, alignment: .leading)
-      content()
-    }
+    SettingsCardRow(title: title, controlWidth: 360) { content() }
   }
 }

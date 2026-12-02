@@ -36,50 +36,50 @@ struct DanmakuShieldEditor: View {
     }
   }
 
-  // MARK: - 设置窗口（Form 行）
+  // MARK: - 设置窗口（卡片行）
 
   @ViewBuilder private var settingsBody: some View {
-    LabeledContent {
-      sourcePicker.frame(width: 190)
-    } label: {
-      SettingLabel(title: "屏蔽来源", detail: sourceDetail)
-    }
+    settingsRow("屏蔽来源", sourceDetail) { sourcePicker }
 
     typeToggle("隐藏滚动弹幕", .scrolling)
     typeToggle("隐藏顶部弹幕", .top)
     typeToggle("隐藏底部弹幕", .bottom)
     typeToggle("隐藏彩色弹幕", .colored)
 
-    LabeledContent {
+    settingsRow("智能屏蔽", "等级越高，隐藏的低质量弹幕越多；直播弹幕不受影响。") {
       Picker("", selection: levelBinding) {
         Text("关闭").tag(0)
         ForEach(1...10, id: \.self) { Text("\($0) 级").tag($0) }
-      }.labelsHidden().frame(width: 110)
-    } label: {
-      SettingLabel(title: "智能屏蔽", detail: "等级越高，隐藏的低质量弹幕越多；直播弹幕不受影响。")
+      }.labelsHidden()
     }
 
     if store.filter.source == .builtin {
-      // The controls get the whole row instead of the trailing half: a picker, a field and a
-      // button on one line inside `LabeledContent` squeezed the button out of the row.
+      // This row needs the full width: a picker, a field and a button share one line.
       VStack(alignment: .leading, spacing: 6) {
         SettingLabel(title: "添加规则", detail: error ?? kind.prompt)
         addRow
       }
+      .padding(.horizontal, 14).frame(maxWidth: .infinity, alignment: .leading)
+
       VStack(alignment: .leading, spacing: 6) {
         Text(listSummary).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
         ruleRows
       }
+      .padding(.horizontal, 14).frame(maxWidth: .infinity, alignment: .leading)
+
       if let note = accountHint {
-        LabeledContent {
+        settingsRow("账号列表未启用", note) {
           Button("导入到内置列表…") { importFromAccount() }
-        } label: {
-          SettingLabel(title: "账号列表未启用", detail: note)
         }
       }
     } else {
-      accountPanel
+      accountPanel.padding(.horizontal, 14).frame(maxWidth: .infinity, alignment: .leading)
     }
+  }
+
+  private func settingsRow<Control: View>(_ title: String, _ detail: String = "",
+    @ViewBuilder control: () -> Control) -> some View {
+    SettingsCardRow(title: title, detail: detail) { control() }
   }
 
   // MARK: - 播放器面板（紧凑）
@@ -236,8 +236,10 @@ struct DanmakuShieldEditor: View {
   // MARK: - 动作
 
   private func typeToggle(_ title: String, _ type: DanmakuFilterEdit.CommentType) -> some View {
-    Toggle(title, isOn: Binding(get: { store.filter.hides(type) }, set: { store.apply(.hide(type, $0)) }))
-      .toggleStyle(.switch).controlSize(.small)
+    settingsRow(title) {
+      Toggle("", isOn: Binding(get: { store.filter.hides(type) }, set: { store.apply(.hide(type, $0)) }))
+        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+    }
   }
 
   private func typeChip(_ title: String, _ type: DanmakuFilterEdit.CommentType) -> some View {

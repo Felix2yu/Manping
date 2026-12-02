@@ -270,11 +270,43 @@ final class M7SettingsTests: XCTestCase {
       if !descriptor.detail.isEmpty { XCTAssertTrue(descriptor.detail.hasSuffix("。"), descriptor.title) }
       XCTAssertFalse(descriptor.detail.contains("PGC"), descriptor.title)
     }
-    XCTAssertEqual(MacSettingsCatalog.sections(of: .general).map(\.title), ["打开方式"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .general).map(\.title), ["行为"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .interface).map(\.title),
-      ["外观", "侧边栏项目", "搜索建议", "滚动加速", "播放控制条"])
+      ["外观", "导航", "搜索与滚动"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .controls).map(\.title), ["播放控制条"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .playback).map(\.title),
+      ["画质与音质", "画面与全屏", "进度与倍速", "连续播放", "历史与续播", "省电"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .danmaku).map(\.title), ["外观", "显示与屏蔽"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .live).map(\.title), ["纯享", "画面特效", "送礼"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .network).map(\.title), ["节点优选", "缓冲"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .download).map(\.title), ["下载", "截图"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .notifications).map(\.title), ["系统通知", "呈现方式"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .privacy).map(\.title), ["观看数据", "本机能力"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .advanced).map(\.title),
+      ["播放引擎 mpv", "缓存", "日志"])
     XCTAssertEqual(Set(MacSettingsCatalog.playerBarKeys),
-      Set(MacSettingsCatalog.sections(of: .interface).first { $0.title == "播放控制条" }?.descriptors.map(\.key) ?? []))
+      Set(MacSettingsCatalog.sections(of: .controls).first { $0.title == "播放控制条" }?.descriptors.map(\.key) ?? []))
+    XCTAssertTrue(MacSettingsCatalog.openModeKeys.allSatisfy {
+      MacSettingsCatalog.descriptor($0).group == .general && MacSettingsCatalog.descriptor($0).section == "行为"
+    })
+  }
+
+  func testSidebarSubsectionsMatchCardsAndStandalonePages() {
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .general), ["行为", "推荐过滤", "iCloud 同步"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .interface), ["外观", "导航", "搜索与滚动", "图片缓存"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .controls), ["播放控制条"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .playback),
+      ["画质与音质", "画面与全屏", "进度与倍速", "连续播放", "历史与续播", "省电"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .danmaku), ["外观", "显示与屏蔽"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .network), ["节点优选", "缓冲", "代理"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .advanced),
+      ["播放引擎 mpv", "缓存", "日志", "备份与恢复"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .ai),
+      ["预设", "默认发送的内容", "对话与保存", "回答风格", "AI 服务"])
+    for group in MacSettingGroup.allCases {
+      XCTAssertEqual(Set(MacSettingsNavigation.sectionTitles(for: group)).count,
+        MacSettingsNavigation.sectionTitles(for: group).count, group.rawValue)
+    }
   }
   func testOpenModeReadsAndWritesTheTwoOriginalKeys() {
     var settings = MacSettings()

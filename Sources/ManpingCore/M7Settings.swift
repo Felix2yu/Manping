@@ -15,8 +15,8 @@ private func exactCodingKeys(in decoder: any Decoder) throws -> Set<String> {
 
 /// The categories of the settings window, in sidebar order.
 public enum MacSettingGroup: String, CaseIterable, Sendable {
-  case general = "通用", interface = "用户界面", playback = "播放", danmaku = "弹幕", live = "直播", network = "网络", download = "下载与截图"
-  case notifications = "通知", privacy = "隐私", ai = "AI", advanced = "高级"
+  case general = "通用", interface = "用户界面", playback = "播放", danmaku = "弹幕", live = "直播", network = "网络"
+  case controls = "控制", download = "下载与截图", notifications = "通知", privacy = "隐私", ai = "AI", advanced = "高级"
 }
 
 public enum PlayerControlBarPosition: String, CaseIterable, Sendable {
@@ -134,7 +134,7 @@ public struct MacSettingDescriptor: Identifiable, Sendable {
   public var id: MacSettingKey { key }
   public let key: MacSettingKey
   public let group: MacSettingGroup
-  /// The titled section inside the group (one `Form` section in the settings window).
+  /// The titled section inside the group (one card in the redesigned settings window).
   public let section: String
   public let title: String
   /// One sentence ending with 。 that says what happens; may be empty.
@@ -194,80 +194,68 @@ public enum MacSettingsCatalog {
     .stepForward, .stepBackward, .playerArrowAction, .bottomProgress,
   ]
   public static let descriptors: [MacSettingDescriptor] = [
-    // 通用
-    .init(.liveWebPlayer, .general, "打开方式", "在浏览器中打开直播间", "点按直播卡片时打开哔哩哔哩网页，而不是在满屏中播放。", .toggle, .bool(false)),
+    // 通用：启动和打开行为；另外两个入口（推荐过滤、iCloud 同步）由导航层挂在同一分类下。
+    .init(.liveWebPlayer, .general, "行为", "在浏览器中打开直播间", "点按直播卡片时打开哔哩哔哩网页，而不是在满屏中播放。", .toggle, .bool(false)),
+    .init(.integratedPlayer, .general, "行为", "在主窗口中播放", "关闭后视频在独立窗口中播放。", .toggle, .bool(true)),
+    .init(.displayMode, .general, "行为", "播放显示模式", "打开视频时窗口的样子。", options([("default", "默认"), ("fullscreen", "全屏"), ("compact", "小窗")]), .text("default")),
     // 用户界面
     .init(.theme, .interface, "外观", "外观", "", options([("跟随系统", "跟随系统"), ("浅色", "浅色"), ("深色", "深色")]), .text("跟随系统")),
-    .init(.navPopular, .interface, "侧边栏项目", "首页", "", .toggle, .bool(true)),
-    .init(.navVideo, .interface, "侧边栏项目", "分区", "", .toggle, .bool(true)),
-    .init(.navLive, .interface, "侧边栏项目", "直播", "", .toggle, .bool(true)),
-    .init(.navAnime, .interface, "侧边栏项目", "番剧", "", .toggle, .bool(true)),
-    .init(.navCinema, .interface, "侧边栏项目", "影视", "", .toggle, .bool(true)),
-    .init(.navArticle, .interface, "侧边栏项目", "专栏", "", .toggle, .bool(true)),
-    .init(.navMoment, .interface, "侧边栏项目", "动态", "", .toggle, .bool(true)),
-    .init(.searchSuggestions, .interface, "搜索建议", "显示搜索建议", "在搜索框下方列出热搜和输入补全。", .toggle, .bool(false)),
-    .init(.scrollAcceleration, .interface, "滚动加速", "滚动加速", "连续转动鼠标滚轮时滚得更快，触控板和惯性滚动不受影响。", .toggle, .bool(true)),
-    .init(.playerControlBarPosition, .interface, "播放控制条", "样式", "三种位置都覆盖在画面上，不改变视频尺寸。", options([("floating", "浮动"), ("top", "顶部"), ("bottom", "底部")]), .text("floating")),
-    .init(.playerControlBarIdleDelay, .interface, "播放控制条", "自动隐藏延迟", "鼠标停止移动且不在控制条上时，等待这么久后隐藏。", .number(0.5...10, step: 0.5), .number(2.5)),
-    .init(.playerControlBarChapters, .interface, "播放控制条", "在进度条中显示章节", "章节列表和书签入口仍保留。", .toggle, .bool(true)),
-    .init(.stepForward, .interface, "播放控制条", "快进时长（秒）", "按右方向键时前进的秒数。", .number(1...600, step: 1), .number(30)),
-    .init(.stepBackward, .interface, "播放控制条", "快退时长（秒）", "按左方向键时后退的秒数。", .number(1...600, step: 1), .number(10)),
-    .init(.playerArrowAction, .interface, "播放控制条", "左右方向键功能", "Shift + 左右方向键仍用于调整倍速。", options([("seek", "快退 / 快进"), ("speed", "减速 / 加速")]), .text("seek")),
-    .init(.bottomProgress, .interface, "播放控制条", "控件隐藏时显示细进度条", "播放控件隐藏后，画面底边保留一条进度。", .toggle, .bool(true)),
+    .init(.navPopular, .interface, "导航", "首页", "", .toggle, .bool(true)),
+    .init(.navVideo, .interface, "导航", "分区", "", .toggle, .bool(true)),
+    .init(.navLive, .interface, "导航", "直播", "", .toggle, .bool(true)),
+    .init(.navAnime, .interface, "导航", "番剧", "", .toggle, .bool(true)),
+    .init(.navCinema, .interface, "导航", "影视", "", .toggle, .bool(true)),
+    .init(.navArticle, .interface, "导航", "专栏", "", .toggle, .bool(true)),
+    .init(.navMoment, .interface, "导航", "动态", "", .toggle, .bool(true)),
+    .init(.searchSuggestions, .interface, "搜索与滚动", "显示搜索建议", "在搜索框下方列出热搜和输入补全。", .toggle, .bool(false)),
+    .init(.scrollAcceleration, .interface, "搜索与滚动", "滚动加速", "连续转动鼠标滚轮时滚得更快，触控板和惯性滚动不受影响。", .toggle, .bool(true)),
+    // 控制：控制条的样式与按键行为集中在一个分类，避免在「用户界面」里混放。
+    .init(.playerControlBarPosition, .controls, "播放控制条", "样式", "三种位置都覆盖在画面上，不改变视频尺寸。", options([("floating", "浮动"), ("top", "顶部"), ("bottom", "底部")]), .text("floating")),
+    .init(.playerControlBarIdleDelay, .controls, "播放控制条", "自动隐藏延迟", "鼠标停止移动且不在控制条上时，等待这么久后隐藏。", .number(0.5...10, step: 0.5), .number(2.5)),
+    .init(.playerControlBarChapters, .controls, "播放控制条", "在进度条中显示章节", "章节列表和书签入口仍保留。", .toggle, .bool(true)),
+    .init(.stepForward, .controls, "播放控制条", "快进时长（秒）", "按右方向键时前进的秒数。", .number(1...600, step: 1), .number(30)),
+    .init(.stepBackward, .controls, "播放控制条", "快退时长（秒）", "按左方向键时后退的秒数。", .number(1...600, step: 1), .number(10)),
+    .init(.playerArrowAction, .controls, "播放控制条", "左右方向键功能", "Shift + 左右方向键仍用于调整倍速。", options([("seek", "快退 / 快进"), ("speed", "减速 / 加速")]), .text("seek")),
+    .init(.bottomProgress, .controls, "播放控制条", "控件隐藏时显示细进度条", "播放控件隐藏后，画面底边保留一条进度。", .toggle, .bool(true)),
     // 播放
-    .init(.quality, .playback, "画质与编码", "首选画质", "视频没有这一档时选用最接近的画质。", .choice([MacSettingChoice(.number(0), "自动（沿用上次）"), MacSettingChoice(.number(127), "最高画质"), MacSettingChoice(.number(120), "4K 优先"), MacSettingChoice(.number(80), "1080P 优先"), MacSettingChoice(.number(64), "720P")]), .number(0)),
-    .init(.codec, .playback, "画质与编码", "首选编码", "视频提供这种编码时优先使用它。", options([("h264", "H.264"), ("hevc", "HEVC"), ("av1", "AV1")]), .text("h264")),
-    .init(.audioQuality, .playback, "画质与编码", "首选音质", "只选择当前视频实际提供的音轨；播放时也可以单独切换。", options([("auto", "自动"), ("hires", "Hi-Res 优先"), ("flac", "FLAC 优先"), ("dolby", "杜比优先"), ("aac", "AAC")]), .text("auto")),
-    .init(.videoSmoothMotion, .playback, "画面", "画面平滑", "适合外接 60 Hz 屏幕播放 24 / 25 帧视频；按屏幕节奏重采样音频并混合相邻帧，可能略软，直播或音画不同步时请关闭。", .toggle, .bool(false)),
-    .init(.fullscreenSurround, .playback, "画面", "全屏时画面四周", "只影响全屏，窗口内仍显示氛围色。", options([("black", "纯黑"), ("ambient", "氛围色")]), .text("black")),
+    .init(.quality, .playback, "画质与音质", "首选画质", "视频没有这一档时选用最接近的画质。", .choice([MacSettingChoice(.number(0), "自动（沿用上次）"), MacSettingChoice(.number(127), "最高画质"), MacSettingChoice(.number(120), "4K 优先"), MacSettingChoice(.number(80), "1080P 优先"), MacSettingChoice(.number(64), "720P")]), .number(0)),
+    .init(.codec, .playback, "画质与音质", "首选编码", "视频提供这种编码时优先使用它。", options([("h264", "H.264"), ("hevc", "HEVC"), ("av1", "AV1")]), .text("h264")),
+    .init(.audioQuality, .playback, "画质与音质", "首选音质", "只选择当前视频实际提供的音轨；播放时也可以单独切换。", options([("auto", "自动"), ("hires", "Hi-Res 优先"), ("flac", "FLAC 优先"), ("dolby", "杜比优先"), ("aac", "AAC")]), .text("auto")),
+    .init(.videoSmoothMotion, .playback, "画面与全屏", "画面平滑", "适合外接 60 Hz 屏幕播放 24 / 25 帧视频；按屏幕节奏重采样音频并混合相邻帧，可能略软，直播或音画不同步时请关闭。", .toggle, .bool(false)),
+    .init(.fullscreenSurround, .playback, "画面与全屏", "全屏时画面四周", "只影响全屏，窗口内仍显示氛围色。", options([("black", "纯黑"), ("ambient", "氛围色")]), .text("black")),
     .init(.temporarySpeed, .playback, "进度与倍速", "长按倍速", "在画面上按住时临时加速，松开后恢复原速。", .number(1.1...4, step: 0.1), .number(3)),
     .init(.globalSpeed, .playback, "进度与倍速", "记住倍速", "之后打开的视频都使用默认倍速。", .toggle, .bool(true)),
     .init(.speed, .playback, "进度与倍速", "默认倍速", "开启「记住倍速」后生效。", .number(0.25...4, step: 0.25), .number(1)),
     .init(.volume, .playback, "进度与倍速", "默认音量", "新打开的视频从这个音量开始。", .number(0...100, step: 5), .number(80)),
-    .init(.powerSavingMode, .playback, "省电", "省电模式", "只调整弹幕和画面处理，不影响解码、加载与缓冲。", options([(PowerSavingMode.auto.rawValue, "自动（用电池或机身发热时）"), (PowerSavingMode.always.rawValue, "始终"), (PowerSavingMode.off.rawValue, "关闭")]), .text(PowerSavingMode.auto.rawValue)),
-    .init(.powerSavingDanmaku60, .playback, "省电", "省电时弹幕最高 60 帧", "120 Hz 屏幕上肉眼差别很小，GPU 占用约减半。", .toggle, .bool(true)),
-    .init(.powerSavingStrong, .playback, "省电", "低电量模式或严重发热时进一步省电", "同屏弹幕最多 40 行，播放舞台的背景改为纯色。", .toggle, .bool(true)),
-    .init(.powerSavingLowerQuality, .playback, "省电", "省电时降低画面处理质量", "改用 mpv 的 fast 配置：缩放和去色带更简单，画面略软，GPU 占用更低。下一个视频起生效。", .toggle, .bool(false)),
     .init(.autoNext, .playback, "连续播放", "播完后自动播放下一个", "关闭后停在结尾：不出现倒计时，也不会自动切换到列表、合集、相关或下一集。分P之间的连播由「分P投稿自动连播」单独控制。", .toggle, .bool(true)),
     .init(.autoNextPart, .playback, "连续播放", "分P投稿自动连播", "多分P投稿在P与P之间自动连播。关闭后停在每个P的结尾等手动选择，不跳过剩余P；最后一个P之后播什么由「播完后自动播放下一个」决定。", .toggle, .bool(true)),
     .init(.skipNextPrompt, .playback, "连续播放", "直接播放下一个", "不显示 8 秒倒计时提示。", .toggle, .bool(false)),
     .init(.autoNextRelated, .playback, "连续播放", "列表播完后播放相关推荐", "当前列表结束后继续播放推荐视频。", .toggle, .bool(false)),
     .init(.endWithPlaylist, .playback, "连续播放", "列表播完后停止", "不进入列表之外的推荐视频。", .toggle, .bool(true)),
-    .init(.integratedPlayer, .playback, "打开方式", "在主窗口中播放", "关闭后视频在独立窗口中播放。", .toggle, .bool(true)),
-    .init(.displayMode, .playback, "打开方式", "播放显示模式", "打开视频时窗口的样子。", options([("default", "默认"), ("fullscreen", "全屏"), ("compact", "小窗")]), .text("default")),
-    .init(.autoSkipClips, .playback, "番剧", "自动跳过片头片尾", "标注了片头片尾的番剧直接跳过；关闭时显示「跳过」按钮。", .toggle, .bool(false)),
-    .init(.autoLoadHistory, .playback, "番剧", "从上次看到的位置继续", "打开番剧和影视时从账号记录的进度开始播放。", .toggle, .bool(true)),
-    // 弹幕
+    .init(.autoSkipClips, .playback, "历史与续播", "自动跳过片头片尾", "标注了片头片尾的番剧直接跳过；关闭时显示「跳过」按钮。", .toggle, .bool(false)),
+    .init(.autoLoadHistory, .playback, "历史与续播", "从上次看到的位置继续", "打开番剧和影视时从账号记录的进度开始播放。", .toggle, .bool(true)),
+    .init(.powerSavingMode, .playback, "省电", "省电模式", "只调整弹幕和画面处理，不影响解码、加载与缓冲。", options([(PowerSavingMode.auto.rawValue, "自动（用电池或机身发热时）"), (PowerSavingMode.always.rawValue, "始终"), (PowerSavingMode.off.rawValue, "关闭")]), .text(PowerSavingMode.auto.rawValue)),
+    .init(.powerSavingDanmaku60, .playback, "省电", "省电时弹幕最高 60 帧", "120 Hz 屏幕上肉眼差别很小，GPU 占用约减半。", .toggle, .bool(true)),
+    .init(.powerSavingStrong, .playback, "省电", "低电量模式或严重发热时进一步省电", "同屏弹幕最多 40 行，播放舞台的背景改为纯色。", .toggle, .bool(true)),
+    .init(.powerSavingLowerQuality, .playback, "省电", "省电时降低画面处理质量", "改用 mpv 的 fast 配置：缩放和去色带更简单，画面略软，GPU 占用更低。下一个视频起生效。", .toggle, .bool(false)),
+    // 弹幕：外观与显示/屏蔽分开，屏蔽编辑器和显示区域各归其位。
     .init(.danmakuFontSize, .danmaku, "外观", "字号", "", .number(12...48, step: 1), .number(24)),
     .init(.danmakuGlyphStyle, .danmaku, "外观", "描边样式", "自动在 60 Hz 及以下屏幕使用无模糊阴影的描边，减少运动拖影；高刷新率屏幕保留阴影。", options([(DanmakuGlyphStyle.automatic.rawValue, "自动（跟随屏幕）"), (DanmakuGlyphStyle.outline.rawValue, "描边"), (DanmakuGlyphStyle.shadow.rawValue, "描边与阴影")]), .text(DanmakuGlyphStyle.automatic.rawValue)),
     .init(.danmakuOpacity, .danmaku, "外观", "不透明度", "只改变文字，描边保持清晰。", .number(0.2...1, step: 0.05), .number(0.9)),
     .init(.danmakuSpeed, .danmaku, "外观", "速度", "数值越大，弹幕越快划过画面。", .number(0.5...2, step: 0.1), .number(1)),
     .init(.danmakuFrameRate, .danmaku, "外观", "弹幕帧率", "「60 帧」更省电。省电时的上限见 设置 › 播放 › 省电。", options([(DanmakuFrameRate.display, "跟随屏幕"), (DanmakuFrameRate.sixty, "60 帧")]), .text(DanmakuFrameRate.display)),
-    .init(.danmakuEnabled, .danmaku, "默认显示", "打开视频时显示弹幕", "播放时随时可以用 ⇧⌘D 切换。", .toggle, .bool(true)),
-    .init(.liveDanmakuAggregation, .danmaku, "直播", "合并重复弹幕", "一秒内相同的普通滚动弹幕合并为「干杯 ×11」；聊天栏仍保留原文。", .toggle, .bool(true)),
+    .init(.danmakuEnabled, .danmaku, "显示与屏蔽", "打开视频时显示弹幕", "播放时随时可以用 ⇧⌘D 切换。", .toggle, .bool(true)),
+    .init(.liveDanmakuAggregation, .danmaku, "显示与屏蔽", "合并重复弹幕", "一秒内相同的普通滚动弹幕合并为「干杯 ×11」；聊天栏仍保留原文。", .toggle, .bool(true)),
     // 直播
-    .init(
-      .livePureMode, .live, "纯享", "纯享模式", "一键关闭下面所有特效和横幅，只看直播画面和弹幕。聊天栏照常显示文字。", .toggle,
-      .bool(false)),
-    .init(.liveGiftEffects, .live, "画面上的特效与横幅", "礼物特效", "画面左下角滑入的送礼提示与连击数。", .toggle, .bool(true)),
-    .init(.liveGuardEffects, .live, "画面上的特效与横幅", "上舰特效", "开通舰长、提督、总督时的提示。", .toggle, .bool(true)),
-    .init(
-      .liveSuperChatEffects, .live, "画面上的特效与横幅", "醒目留言特效", "新醒目留言在画面上的弹出；侧栏的醒目留言条不受影响。", .toggle,
-      .bool(true)),
-    .init(
-      .liveLotteryBanner, .live, "画面上的特效与横幅", "抽奖与红包横幅", "天选时刻、人气红包在画面顶部的横幅。", .toggle, .bool(true)),
-    .init(
-      .liveInteractNotices, .live, "画面上的特效与横幅", "点赞与进场提示", "聊天栏里的「点了赞」「进入直播间」等提示。", .toggle,
-      .bool(true)),
-    .init(
-      .liveHideGifting, .live, "送礼", "屏蔽送礼", "隐藏礼物按钮、聊天栏里的礼物消息和礼物特效。直播间侧栏最下方有同一个开关。", .toggle,
-      .bool(false)),
-    .init(
-      .liveAllowPaidGifts, .live, "送礼", "允许送付费礼物", "默认关闭。打开后可以用电池送礼，每次都要在确认框里核对金额；礼物送出后不能退回。",
-      .toggle, .bool(false)),
-    .init(
-      .livePaidConfirmThreshold, .live, "送礼", "单次超过以下金额时需要额外勾选确认", "",
-      .number(0...1_000_000_000, step: 100), .number(10000)),
+    .init(.livePureMode, .live, "纯享", "纯享模式", "一键关闭下面所有特效和横幅，只看直播画面和弹幕。聊天栏照常显示文字。", .toggle, .bool(false)),
+    .init(.liveGiftEffects, .live, "画面特效", "礼物特效", "画面左下角滑入的送礼提示与连击数。", .toggle, .bool(true)),
+    .init(.liveGuardEffects, .live, "画面特效", "上舰特效", "开通舰长、提督、总督时的提示。", .toggle, .bool(true)),
+    .init(.liveSuperChatEffects, .live, "画面特效", "醒目留言特效", "新醒目留言在画面上的弹出；侧栏的醒目留言条不受影响。", .toggle, .bool(true)),
+    .init(.liveLotteryBanner, .live, "画面特效", "抽奖与红包横幅", "天选时刻、人气红包在画面顶部的横幅。", .toggle, .bool(true)),
+    .init(.liveInteractNotices, .live, "画面特效", "点赞与进场提示", "聊天栏里的「点了赞」「进入直播间」等提示。", .toggle, .bool(true)),
+    .init(.liveHideGifting, .live, "送礼", "屏蔽送礼", "隐藏礼物按钮、聊天栏里的礼物消息和礼物特效。直播间侧栏最下方有同一个开关。", .toggle, .bool(false)),
+    .init(.liveAllowPaidGifts, .live, "送礼", "允许送付费礼物", "默认关闭。打开后可以用电池送礼，每次都要在确认框里核对金额；礼物送出后不能退回。", .toggle, .bool(false)),
+    .init(.livePaidConfirmThreshold, .live, "送礼", "单次超过以下金额时需要额外勾选确认", "", .number(0...1_000_000_000, step: 100), .number(10000)),
     // 网络
     .init(.cdnAuto, .network, "节点优选", "自动选择最快的节点", "播放前测速候选节点并选用最快的一个，结果按网络记住。", .toggle, .bool(true)),
     .init(.cdnRefresh, .network, "节点优选", "重新测速", "测速结果的有效期，切换网络时总会重新测速。", options([("frequent", "频繁（30 分钟）"), ("balanced", "平衡（90 分钟）"), ("economy", "较少（6 小时）")]), .text("balanced")),
@@ -277,10 +265,10 @@ public enum MacSettingsCatalog {
     .init(.smartCache, .network, "缓冲", "智能缓冲", "按码率和最近的卡顿自动调整预读时长与缓存大小。", .toggle, .bool(true)),
     .init(.adaptiveQuality, .network, "缓冲", "网络较差时降低画质", "多次卡顿且带宽低于当前码率时，自动降低一档画质。", .toggle, .bool(true)),
     // 下载与截图
-    .init(.downloadDirectory, .download, "留影", "下载位置", "使用内置的留影引擎下载视频、音频、弹幕和字幕。", .directory, .text("")),
-    .init(.downloadDanmaku, .download, "留影", "同时下载弹幕", "随视频保存一份 XML 弹幕文件。", .toggle, .bool(false)),
-    .init(.filterAISubtitle, .download, "留影", "隐藏 AI 字幕", "下载和选择字幕时不列出 AI 生成的字幕。", .toggle, .bool(true)),
-    .init(.openDownloadFolder, .download, "留影", "下载完成后在 Finder 中显示", "", .toggle, .bool(true)),
+    .init(.downloadDirectory, .download, "下载", "下载位置", "使用内置的留影引擎下载视频、音频、弹幕和字幕。", .directory, .text("")),
+    .init(.downloadDanmaku, .download, "下载", "同时下载弹幕", "随视频保存一份 XML 弹幕文件。", .toggle, .bool(false)),
+    .init(.filterAISubtitle, .download, "下载", "隐藏 AI 字幕", "下载和选择字幕时不列出 AI 生成的字幕。", .toggle, .bool(true)),
+    .init(.openDownloadFolder, .download, "下载", "下载完成后在 Finder 中显示", "", .toggle, .bool(true)),
     .init(.externalBBDown, .download, "BBDown", "使用 BBDown 下载", "", .toggle, .bool(false), hidden: true),
     .init(.copyDownloadCommand, .download, "BBDown", "只拷贝下载命令", "", .toggle, .bool(false), hidden: true),
     .init(.bbdownPath, .download, "BBDown", "BBDown 位置", "", .executable, .text("BBDown"), hidden: true),
@@ -290,15 +278,15 @@ public enum MacSettingsCatalog {
     // 通知
     .init(.notifications, .notifications, "系统通知", "允许通知", "每 15 分钟检查一次；首次开启时系统会请求授权。", .toggle, .bool(false)),
     .init(.momentNotifications, .notifications, "系统通知", "关注的 UP 主发布新视频", "每次检查最多通知 3 条。", .toggle, .bool(false)),
-    .init(.liveNotifications, .notifications, "开播提醒", "关注的主播开播", "每 3 分钟检查一次，点按通知直接进入直播间。", .toggle, .bool(true)),
-    .init(.menuBarItem, .notifications, "菜单栏图标", "在菜单栏中显示", "从菜单栏控制播放、查看开播的主播和固定的直播间。", .toggle, .bool(false)),
-    .init(.dockBadge, .notifications, "Dock 角标", "在 Dock 图标上显示未读数", "回复、@、赞和私信的未读总数，每 2 分钟更新。", .toggle, .bool(true)),
+    .init(.liveNotifications, .notifications, "系统通知", "关注的主播开播", "每 3 分钟检查一次，点按通知直接进入直播间。", .toggle, .bool(true)),
+    .init(.menuBarItem, .notifications, "呈现方式", "在菜单栏中显示", "从菜单栏控制播放、查看开播的主播和固定的直播间。", .toggle, .bool(false)),
+    .init(.dockBadge, .notifications, "呈现方式", "在 Dock 图标上显示未读数", "回复、@、赞和私信的未读总数，每 2 分钟更新。", .toggle, .bool(true)),
     // 隐私
-    .init(.reportProgress, .privacy, "同步观看进度", "同步观看进度", "把播放进度写入哔哩哔哩历史记录，在其他设备上接着看。", .toggle, .bool(true)),
-    .init(.historySync, .privacy, "bili-history", "在封面上显示观看状态", "从自己的 bili-history 读取已看标记和进度，播放后把进度写回去。", .toggle, .bool(false)),
-    .init(.historyServer, .privacy, "bili-history", "服务器地址", "填写 bili-history 的根地址，例如 http://192.168.1.10:8899；留空则不连接。", .text, .text("")),
-    .init(.spotlightIndex, .privacy, "聚焦搜索与接力", "聚焦搜索与接力", "看过的内容可在聚焦中搜到（仅本机，90 天后过期），正在看的页面可接力到同一 Apple 账户的其他设备；关闭或退出登录时清除。", .toggle, .bool(true)),
-    .init(.liveText, .privacy, "画面文字", "暂停时识别画面文字", "暂停后可直接选中画面中的文字拷贝、查询或翻译，识别在本机完成。", .toggle, .bool(true)),
+    .init(.reportProgress, .privacy, "观看数据", "同步观看进度", "把播放进度写入哔哩哔哩历史记录，在其他设备上接着看。", .toggle, .bool(true)),
+    .init(.historySync, .privacy, "观看数据", "在封面上显示观看状态", "从自己的 bili-history 读取已看标记和进度，播放后把进度写回去。", .toggle, .bool(false)),
+    .init(.historyServer, .privacy, "观看数据", "服务器地址", "填写 bili-history 的根地址，例如 http://192.168.1.10:8899；留空则不连接。", .text, .text("")),
+    .init(.spotlightIndex, .privacy, "本机能力", "聚焦搜索与接力", "看过的内容可在聚焦中搜到（仅本机，90 天后过期），正在看的页面可接力到同一 Apple 账户的其他设备；关闭或退出登录时清除。", .toggle, .bool(true)),
+    .init(.liveText, .privacy, "本机能力", "暂停时识别画面文字", "暂停后可直接选中画面中的文字拷贝、查询或翻译，识别在本机完成。", .toggle, .bool(true)),
     // 高级
     .init(.decode, .advanced, "播放引擎 mpv", "解码方式", "「自动」在可用时使用硬件解码（VideoToolbox）。", options([("auto-safe", "自动"), ("videotoolbox", "硬件解码（VideoToolbox）"), ("no", "软件解码")]), .text("auto-safe")),
     .init(.mpvProfile, .advanced, "播放引擎 mpv", "画质配置", "使用 mpv 内置的 high-quality 或 fast 配置。重新打开视频后生效。", options([("high-quality", "高质量"), ("fast", "高性能")]), .text("high-quality")),
@@ -326,6 +314,31 @@ public enum MacSettingsCatalog {
       else { result.append((descriptor.section, [descriptor])) }
     }
     return result
+  }
+}
+
+/// The visible second level of the settings sidebar. Catalog sections are cards; the extra
+/// titles are standalone cards or pages that have no `MacSettingKey` of their own. Keeping this
+/// map beside the catalog lets the sidebar, search and tests agree on one information architecture.
+public enum MacSettingsNavigation {
+  /// Titles that are real cards/pages even though no descriptor owns them.
+  public static func additionalTitles(for group: MacSettingGroup) -> [String] {
+    switch group {
+    case .general: ["推荐过滤", "iCloud 同步"]
+    case .interface: ["图片缓存"]
+    case .network: ["代理"]
+    case .advanced: ["备份与恢复"]
+    case .ai: ["预设", "默认发送的内容", "对话与保存", "回答风格", "AI 服务"]
+    default: []
+    }
+  }
+
+  /// Every subsection shown under a primary category, in display order.
+  public static func sectionTitles(for group: MacSettingGroup) -> [String] {
+    let catalog = MacSettingsCatalog.sections(of: group).map(\.title)
+    // AI has no catalog descriptors; its cards come from its own stores.
+    if group == .ai { return additionalTitles(for: group) }
+    return catalog + additionalTitles(for: group).filter { !catalog.contains($0) }
   }
 }
 

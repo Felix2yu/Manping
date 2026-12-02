@@ -33,7 +33,7 @@ final class PowerPolicyTests: XCTestCase {
     XCTAssertEqual(MacSettingKey.powerSavingMode.rawValue, "Manping.powerSavingMode")
     let sections = MacSettingsCatalog.sections(of: .playback).map(\.title)
     let index = try XCTUnwrap(sections.firstIndex(of: "省电"))
-    XCTAssertEqual(sections[index - 1], "进度与倍速")
+    XCTAssertEqual(sections[index - 1], "历史与续播")
     XCTAssertEqual(MacSettingsCatalog.sections(of: .playback)[index].descriptors.map(\.key),
       [.powerSavingMode, .powerSavingDanmaku60, .powerSavingStrong, .powerSavingLowerQuality])
     var edited = settings

@@ -1490,9 +1490,10 @@ import WebKit
     case "settings:ui", "settings:interface", "settings:appearance", "settings:navigation",
       "settings:cache":
       launchSettingsGroup = .interface
-    case "settings:playback", "settings:behavior": launchSettingsGroup = .playback
-    case "settings:playerbar":
-      launchSettingsGroup = .interface
+    case "settings:playback": launchSettingsGroup = .playback
+    case "settings:behavior": launchSettingsGroup = .general
+    case "settings:controls", "settings:playerbar":
+      launchSettingsGroup = .controls
       launchSettingsPlayerBar = true
     case "settings:filters":
       launchSettingsGroup = .general

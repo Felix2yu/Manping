@@ -5,44 +5,59 @@ import SwiftUI
 /// Embedded in 设置 › AI; this view does not create another scroll container.
 struct M8AISettingsView: View {
   @ObservedObject var model: M8AISettingsModel
+  /// The sidebar subsection to scroll to, without nesting another settings page.
+  var focusSection: String? = nil
+  var focusRevision: Int = 0
   @Environment(\.colorScheme) private var scheme
   @State private var unsupportedExpanded = false
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      if let runtime = model.runtime {
-        AISettingsSections(runtime: runtime).padding(.bottom, 12)
-      }
-      Text("AI 服务").font(Theme.Font.section).padding(.leading, 10)
-      HStack(spacing: 12) {
-        SettingIcon(symbol: "sparkles")
-        VStack(alignment: .leading, spacing: 2) {
-          Text("如何配置 AI").font(Theme.Font.headline)
-          Text("配置格式与 Bili.Copilot（哔哩助理）和小幻助理相同，说明文档里有每家服务的填写方法。")
-            .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-        }
-        Spacer()
-        Button("查看说明") { ExternalWebLink.open(URL(string: "https://agent.richasy.net/chat-config")!) }
-          .buttonStyle(AppButtonStyle(size: .small))
-      }.padding(14).background(Theme.selectedFill(scheme).opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-        .padding(.bottom, 4)
-      M8AppleLocalCard()
-      M8ChatGPTPlanCard(model: model)
-      ForEach(AIProvider.sourceProviders) { provider in M8AIProviderCard(model: model, provider: provider) }
-      DisclosureGroup("不支持的订阅套餐", isExpanded: $unsupportedExpanded) {
-        VStack(alignment: .leading, spacing: 10) {
-          Text("以下套餐不适用于本应用的视频摘要、问答等场景，请改用对应服务的按量付费 API。")
-          ForEach(AIUnsupportedSubscription.all) { item in
-            VStack(alignment: .leading, spacing: 3) {
-              Text(item.title + "：" + item.reason)
-              Link("官方条款", destination: item.url)
-            }
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 8) {
+          if let runtime = model.runtime {
+            AISettingsSections(runtime: runtime).padding(.bottom, 12)
           }
-        }.font(Theme.Font.caption).padding(12)
-      }.padding(14).cardSurface(scheme)
-      if let error = model.loadError {
-        InlineErrorText(message: error).padding(12)
+          Text("AI 服务").font(Theme.Font.section).padding(.leading, 10).id("ai.AI 服务")
+          HStack(spacing: 12) {
+            SettingIcon(symbol: "sparkles")
+            VStack(alignment: .leading, spacing: 2) {
+              Text("如何配置 AI").font(Theme.Font.headline)
+              Text("配置格式与 Bili.Copilot（哔哩助理）和小幻助理相同，说明文档里有每家服务的填写方法。")
+                .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+            }
+            Spacer()
+            Button("查看说明") { ExternalWebLink.open(URL(string: "https://agent.richasy.net/chat-config")!) }
+              .buttonStyle(AppButtonStyle(size: .small))
+          }.padding(14).background(Theme.selectedFill(scheme).opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .padding(.bottom, 4)
+          M8AppleLocalCard()
+          M8ChatGPTPlanCard(model: model)
+          ForEach(AIProvider.sourceProviders) { provider in M8AIProviderCard(model: model, provider: provider) }
+          DisclosureGroup("不支持的订阅套餐", isExpanded: $unsupportedExpanded) {
+            VStack(alignment: .leading, spacing: 10) {
+              Text("以下套餐不适用于本应用的视频摘要、问答等场景，请改用对应服务的按量付费 API。")
+              ForEach(AIUnsupportedSubscription.all) { item in
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(item.title + "：" + item.reason)
+                  Link("官方条款", destination: item.url)
+                }
+              }
+            }.font(Theme.Font.caption).padding(12)
+          }.padding(14).cardSurface(scheme)
+          if let error = model.loadError {
+            InlineErrorText(message: error).padding(12)
+          }
+        }
+        .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 24)
+        .frame(maxWidth: 760, alignment: .leading)
       }
-    }.onAppear { model.load(); model.loadChatGPT() }.onDisappear { model.clearSensitiveDrafts() }
+      .task(id: focusRevision) {
+        guard let section = focusSection else { return }
+        withAnimation(Theme.hoverAnimation) { proxy.scrollTo("ai.\(section)", anchor: .top) }
+      }
+    }
+    .onAppear { model.load(); model.loadChatGPT() }
+    .onDisappear { model.clearSensitiveDrafts() }
   }
 }
 

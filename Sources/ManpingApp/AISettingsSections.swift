@@ -53,6 +53,7 @@ struct AISettingsSections: View {
       Text(title).font(Theme.Font.section).padding(.leading, 10)
       VStack(spacing: 0) { content() }.cardSurface(scheme)
     }
+    .id("ai.\(title)")
   }
   private func row<Trailing: View>(_ title: String, _ detail: String? = nil, @ViewBuilder trailing: () -> Trailing) -> some View {
     HStack(spacing: 16) {

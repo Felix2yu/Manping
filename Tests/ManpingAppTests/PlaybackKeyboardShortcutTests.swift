@@ -92,6 +92,9 @@ import XCTest
   func testPlayPauseResignsFocusedControl() {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
       styleMask: [.titled], backing: .buffered, defer: false)
+    // Under ARC, letting close() also release the window double-frees it when the local
+    // reference goes out of scope, which crashes XCTest while draining its autorelease pool.
+    window.isReleasedWhenClosed = false
     defer { window.close() }
     // SwiftUI buttons focus a key-view proxy, not necessarily an NSButton.
     let control = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20))
