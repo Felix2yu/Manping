@@ -888,6 +888,13 @@ final class AuthTests: XCTestCase, @unchecked Sendable {
       "unrelated hosts never receive a Bilibili Referer")
     let cdn = service.request(URL(string: "https://upos-sz-mirrorcos.bilivideo.com/subtitle")!)
     XCTAssertNil(cdn.value(forHTTPHeaderField: "Referer"))
+    // Media transfers are the exception: the CDN needs a browser referer or returns 403.
+    let media = service.mediaRequest(URL(string: "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/1.mp4?deadline=1")!)
+    XCTAssertEqual(media.value(forHTTPHeaderField: "Referer"), BiliService.webReferer)
+    XCTAssertEqual(media.value(forHTTPHeaderField: "Origin"), "https://www.bilibili.com")
+    XCTAssertNil(media.value(forHTTPHeaderField: "Cookie"))
+    let foreign = service.mediaRequest(URL(string: "https://cdn.example.invalid/media.mp4")!)
+    XCTAssertNil(foreign.value(forHTTPHeaderField: "Referer"))
   }
 
   @MainActor func testUIAndWKCallbackGenerationRejectsLogoutAndDismantle() {

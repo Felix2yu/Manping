@@ -223,7 +223,7 @@ struct M3UserSpacePage: View {
   private var actualOrder: SpaceArchiveOrder { library.spacePage?.order ?? order }
   private var playButton: some View {
     Button(library.playAllProgress ? "正在收集…" : "全部播放") { library.playAll(play) }
-      .buttonStyle(SpacePlayButtonStyle()).disabled(library.playAllProgress || library.isLoading)
+      .buttonStyle(AppButtonStyle(role: .primary)).disabled(library.playAllProgress || library.isLoading)
   }
   @ViewBuilder private var playNotice: some View {
     if let notice = library.playAllNotice {
@@ -326,20 +326,6 @@ struct M3UserSpacePage: View {
   private func applyRegionalSearch() {
     guard let request = model.regionalSearchRequest, request.route == .userSpace(mid), regionalSearchRevision != request.revision else { return }
     regionalSearchRevision = request.revision; keyword = request.keyword; submit()
-  }
-}
-
-/// Primary actions inside scrolling content use a solid fill, not a floating glass surface.
-private struct SpacePlayButtonStyle: ButtonStyle {
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.isEnabled) private var isEnabled
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(Theme.Font.body.weight(.semibold)).lineLimit(1)
-      .padding(.horizontal, 14).frame(height: Theme.controlHeight)
-      .foregroundStyle(isEnabled ? Theme.onAccent : Theme.disabledText(scheme))
-      .background(isEnabled ? Theme.accent : Theme.fill(scheme), in: Capsule())
-      .opacity(configuration.isPressed ? 0.82 : 1)
-      .animation(Theme.hoverAnimation, value: configuration.isPressed)
   }
 }
 

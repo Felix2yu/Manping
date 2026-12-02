@@ -301,9 +301,9 @@ struct GlassBackdrop: View {
 }
 
 extension View {
-  /// The frosted surface for list-style cards, settings groups and panels inside content.
-  /// The material supplies the blur; the tinted layer keeps body text legible over artwork and
-  /// over the ambient washes. No `glassEffect` here: it is reserved for chrome above content.
+  /// The native Liquid Glass surface for list-style cards, settings groups and panels inside
+  /// content. The low-opacity tint keeps body text legible over artwork and the ambient washes;
+  /// the system supplies refraction, edge light and the specular highlight.
   func cardSurface(_ scheme: ColorScheme, radius: CGFloat = Theme.Radius.md) -> some View {
     modifier(FrostedSurface(scheme: scheme, radius: radius))
   }

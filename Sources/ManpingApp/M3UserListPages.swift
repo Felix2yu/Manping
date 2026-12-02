@@ -181,7 +181,7 @@ private struct FollowButtonStyle: ViewModifier {
   let followed: Bool
   var prominent = false
   func body(content: Content) -> some View {
-    if prominent { content.buttonStyle(.plain) }
+    if prominent { content.buttonStyle(AppButtonStyle(role: followed ? .secondary : .primary)) }
     else if compact { content.buttonStyle(ChromeButtonStyle(selected: followed, icon: true, capsule: true)) }
     else { content.toolbarIconStyle() }
   }
@@ -199,7 +199,7 @@ struct M3UserFollowButton: View {
     Button { Task { await relations.toggle(mid: mid) { model.showingLogin = true } } } label: {
       Group {
         if relations.busy.contains(mid) { ProgressView().controlSize(.mini) }
-        else if prominent { Label(followed ? "已关注" : "关注", systemImage: followed ? "checkmark" : "plus").font(Theme.Font.caption.weight(.semibold)).padding(.horizontal, 14).frame(height: 32).foregroundStyle(followed ? Theme.text(scheme) : Color.black).background(followed ? Theme.fill(scheme) : Theme.accent, in: Capsule()) }
+        else if prominent { Label(followed ? "已关注" : "关注", systemImage: followed ? "checkmark" : "plus") }
         else if compact { Image(systemName: followed ? "heart.fill" : "heart").font(.system(size: 10)) }
         else { ToolbarIcon(followed ? "heart.fill" : "heart").foregroundStyle(followed ? Theme.accentText(scheme) : Theme.text(scheme)) }
       }.frame(width: compact ? 24 : nil, height: compact ? 24 : nil)

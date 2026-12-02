@@ -880,9 +880,11 @@ struct SettingsCardRow<Control: View>: View {
   var body: some View {
     HStack(alignment: .center, spacing: 16) {
       SettingLabel(title: title, detail: detail).frame(maxWidth: .infinity, alignment: .leading)
-      control.frame(width: controlWidth, alignment: .trailing)
+      // The width is a ceiling, not a reservation: a short value such as 「默认位置」 must not
+      // steal space from the explanation on its left.
+      control.frame(maxWidth: controlWidth, alignment: .trailing)
     }
-    .padding(.horizontal, 14).frame(minHeight: 52)
+    .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 52)
   }
 }
 

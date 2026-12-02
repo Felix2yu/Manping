@@ -121,8 +121,9 @@ struct M7DownloadOptionsSheet: View {
       }
       Hairline()
       HStack(spacing: 10) {
-        Button { execute(copy: true) } label: { Label("拷贝 BBDown 命令", systemImage: "doc.on.doc") }
+        Button { execute(copy: true) } label: { Label("复制外部下载命令", systemImage: "doc.on.doc") }
           .buttonStyle(AppButtonStyle(role: .plain))
+          .help("生成 BBDown 格式的命令交给外部工具；满屏默认用内置的留影引擎下载，不会自动执行这条命令。")
         Spacer()
         Button("取消") { model.showingDownloadOptions = false }.buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
         Button(content == .video || content == .audio ? "开始下载" : "保存") { execute(copy: false) }

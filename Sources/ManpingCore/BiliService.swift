@@ -279,6 +279,19 @@ public actor BiliService {
     }
     return request
   }
+  /// Signed media URLs sit on `*.bilivideo.com`, outside the cookie domain, but their CDN
+  /// rejects a request without the browser referer (HTTP 403). The player's range fetcher
+  /// already sends it; downloads use this request so they get the same headers. Cookies still
+  /// never leave `*.bilibili.com`.
+  public nonisolated func mediaRequest(_ url: URL) -> URLRequest {
+    var request = request(url)
+    guard let host = url.host?.lowercased() else { return request }
+    let mediaDomains = ["bilivideo.com", "bilivideo.cn", "hdslb.com", "biliimg.com"]
+    guard mediaDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return request }
+    request.setValue(Self.webReferer, forHTTPHeaderField: "Referer")
+    request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+    return request
+  }
   private nonisolated func appRequest(_ url: URL) -> URLRequest {
     var request = URLRequest(url: url)
     request.timeoutInterval = 30

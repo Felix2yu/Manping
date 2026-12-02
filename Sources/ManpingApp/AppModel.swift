@@ -3033,7 +3033,7 @@ import WebKit
       let formats = pgcPlayback?.manifest?.formats ?? manifest?.formats ?? []
       let description = formats.first { $0.quality == options.quality }?.description
       if options.content == .video, description == nil {
-        throw BiliError.invalidResponse("没有所选画质的 BBDown 格式描述，请刷新播放信息。")
+        throw BiliError.invalidResponse("没有所选画质的格式描述，请刷新播放信息。")
       }
       let command = try BBDownCommand.build(
         source: source, options: options, executable: executable, ffmpeg: Self.ffmpeg.path,
