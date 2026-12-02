@@ -76,7 +76,9 @@ struct PlaybackDanmakuInput: View {
       }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.85))
         .disabled(features.sending || features.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .help("发送弹幕")
-    }.padding(.horizontal, 12).frame(minWidth: 120, maxWidth: 300).frame(height: 30)
+    // The width comes from the outer frame (the bar's computed field width, or the compose
+    // popover's 300 pt); only a floor keeps the capsule usable if that frame ever goes away.
+    }.padding(.horizontal, 12).frame(minWidth: 120).frame(height: 30)
       .background(.white.opacity(0.12), in: Capsule())
       .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
       .environment(\.colorScheme, .dark)
