@@ -108,6 +108,13 @@ enum PlaybackKeyboardInput {
     guard let editor = responder as? NSTextView else { return false }
     return editor.isEditable || editor.hasMarkedText()
   }
+
+  /// Space is the global play/pause shortcut, but a focused control (including SwiftUI's key-view
+  /// proxy) can also act on it. Drop focus before the router handles the key so playback toggles once.
+  @MainActor static func resignFocusForPlayPause(in window: NSWindow?) {
+    guard let window, let responder = window.firstResponder, !blocksShortcut(responder) else { return }
+    window.makeFirstResponder(nil)
+  }
 }
 
 @MainActor final class PlaybackKeyboardRouter {
@@ -168,8 +175,11 @@ enum PlaybackKeyboardInput {
       consumedKeyCodes.insert(event.keyCode)
       return nil
     }
-    // A focused button acts on Space's key-up, so a swallowed key-down swallows the whole key.
+    // A focused button acts on Space too; let the router be the only one that toggles playback.
     consumedKeyCodes.insert(event.keyCode)
+    if action == .playPause {
+      PlaybackKeyboardInput.resignFocusForPlayPause(in: event.window ?? NSApp.keyWindow)
+    }
     // Recognized playback keys stay consumed when unavailable, so AppKit does not beep.
     guard delegate.canPerformShortcut(action, in: event.window ?? NSApp.keyWindow) else { return nil }
     switch action {

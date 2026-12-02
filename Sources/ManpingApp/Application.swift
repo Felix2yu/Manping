@@ -745,7 +745,8 @@ import SwiftUI
     // 播放
     let playback = top("播放")
     let none = NSEvent.ModifierFlags()
-    item("播放 / 暂停", #selector(togglePlayback), " ", none, in: playback)
+    // Space is owned by PlaybackKeyboardRouter; a menu key equivalent would be a second toggle.
+    item("播放 / 暂停", #selector(togglePlayback), "", none, in: playback)
     item("快退", #selector(seekBackward), String(UnicodeScalar(NSLeftArrowFunctionKey)!), none, in: playback)
     item("快进", #selector(seekForward), String(UnicodeScalar(NSRightArrowFunctionKey)!), none, in: playback)
     playback.addItem(.separator())

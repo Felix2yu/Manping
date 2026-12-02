@@ -89,6 +89,20 @@ import XCTest
     XCTAssertFalse(PlaybackKeyboardInput.blocksShortcut(nil))
   }
 
+  func testPlayPauseResignsFocusedControl() {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    defer { window.close() }
+    // SwiftUI buttons focus a key-view proxy, not necessarily an NSButton.
+    let control = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20))
+    window.contentView?.addSubview(control)
+    window.makeFirstResponder(control)
+    XCTAssertTrue(window.firstResponder === control)
+
+    PlaybackKeyboardInput.resignFocusForPlayPause(in: window)
+    XCTAssertFalse(window.firstResponder === control)
+  }
+
   func testHeldKeyMatchesOnlyItsOwnRelease() {
     let right = event(rightKey, keyCode: 124)
     XCTAssertTrue(PlaybackShortcut.seekForward.matchesKeyUp(right))
