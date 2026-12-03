@@ -291,8 +291,9 @@ struct VideoDetailPage: View {
     PlayerSurface(model: player, pictureAspect: stagePictureAspect(pictureAspect))
       .id(ObjectIdentifier(player))
       // Long-press for temporary speed applies to the stage, never to the controls.
+      // A press that moves the window is a titlebar drag, not a hold-for-speed.
       .onLongPressGesture(minimumDuration: 0.4, pressing: { pressing in
-        if !pressing { restoreTemporarySpeed() }
+        if pressing { player.beginSpeedHold() } else { restoreTemporarySpeed() }
       }) {
         player.beginTemporarySpeed()
       }

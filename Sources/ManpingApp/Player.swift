@@ -269,6 +269,11 @@ enum MpvParkingBudget {
   }
   private var runtimeSettings = MacSettings()
   private var temporaryOriginalSpeed: Double?
+  /// The window frame when the hold-for-speed press began; a frame that changed means the
+  /// user is dragging the window (the stage travels with it, so the pointer never leaves
+  /// the view and the long-press would otherwise fire mid-drag).
+  private var speedHoldOriginFrame: CGRect?
+  private var speedHoldWindowObserver: NotificationCenter.ObservationToken?
   /// The value the user just chose and until when poll samples that disagree are stale.
   private var userSpeed: (value: Double, until: Date)?
   private var userVolume: (value: Double, until: Date)?
@@ -903,16 +908,45 @@ enum MpvParkingBudget {
     guard let user, Date() < user.until else { return false }
     return abs(sample - user.value) > 0.001
   }
+  /// The hold-for-speed press began: remember where the window was, so a drag that moves
+  /// it is not mistaken for a hold.
+  func beginSpeedHold() {
+    speedHoldOriginFrame = surface?.window?.frame
+  }
   func beginTemporarySpeed() {
+    // Dragging the window keeps the pointer fixed relative to the stage, so the hold would
+    // otherwise boost for the whole drag. A window that moved since the press began is a drag.
+    if let origin = speedHoldOriginFrame, let frame = surface?.window?.frame, frame != origin {
+      speedHoldOriginFrame = nil
+      return
+    }
     guard temporaryOriginalSpeed == nil else { return }
     temporaryOriginalSpeed = speed
     speed = runtimeSettings.number(.temporarySpeed)
     set("speed", String(speed))
+    // Also end the boost if the window starts moving mid-hold.
+    watchWindowMoveForTemporarySpeed()
   }
   func endTemporarySpeed() {
+    unwatchWindowMoveForTemporarySpeed()
+    speedHoldOriginFrame = nil
     guard let original = temporaryOriginalSpeed else { return }
     temporaryOriginalSpeed = nil; speed = original
     set("speed", String(original))
+  }
+  private func watchWindowMoveForTemporarySpeed() {
+    guard speedHoldWindowObserver == nil, let window = surface?.window else { return }
+    speedHoldWindowObserver = NotificationCenter.default.addObserver(
+      of: window, for: NSWindow.DidMoveMessage.self
+    ) { [weak self] _ in
+      self?.endTemporarySpeed()
+    }
+  }
+  private func unwatchWindowMoveForTemporarySpeed() {
+    if let observer = speedHoldWindowObserver {
+      NotificationCenter.default.removeObserver(observer)
+      speedHoldWindowObserver = nil
+    }
   }
   func loadSubtitle(url: URL, title: String? = nil) {
     guard url.isFileURL else { error = "字幕必须先下载到本地文件"; return }
@@ -944,6 +978,8 @@ enum MpvParkingBudget {
     poll?.cancel()
     poll = nil
     external?.shutdown(); external = nil
+    unwatchWindowMoveForTemporarySpeed()
+    speedHoldOriginFrame = nil
     temporaryOriginalSpeed = nil
     surface?.stopRendering()
     if let engine {

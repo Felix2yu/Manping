@@ -162,7 +162,7 @@ struct PGCPlayerPage: View {
     // already rendered into the video.
     PlayerSurface(model: player, pictureAspect: stagePictureAspect(pictureAspect))
       .onLongPressGesture(minimumDuration: 0.4, pressing: { pressing in
-        if !pressing { restoreTemporarySpeed() }
+        if pressing { player.beginSpeedHold() } else { restoreTemporarySpeed() }
       }) {
         player.beginTemporarySpeed()
       }
