@@ -42,7 +42,8 @@ private struct SearchToolbarHarness: View {
 
   private let video = Video(bvid: "", title: "Offline video", cid: 1000, aid: 100)
 
-  private func openVideo(_ app: AppModel, mode: MacOpenMode = .mainWindow) async {
+  /// 无显式模式时走「打开视频时」设置，与卡片上的普通点击一致。
+  private func openVideo(_ app: AppModel, mode: MacOpenMode? = nil) async {
     app.open(video, mode: mode)
     await app.debugVideoLoadRequest?.value
   }
@@ -347,12 +348,15 @@ private struct SearchToolbarHarness: View {
     // 设置 › 打开视频时 = 独立窗口: a plain click would otherwise apply that placement again.
     app.debugSetDefaultOpenMode(.detached)
     await openVideo(app)
+    // 离线传输不会回调 playbackDidLoad；在这里补上真实加载时的位置落地。
+    app.debugApplyPendingOpenMode()
     XCTAssertTrue(app.playbackDetached, "opened in the standalone window")
     app.toggleCompactPlayer()
     XCTAssertTrue(app.compactPlayer && !app.playbackDetached, "the picture moved to the mini")
     let second = Video(bvid: "", title: "Second", cid: 1001, aid: 101)
     app.open(second)
     await app.debugVideoLoadRequest?.value
+    app.debugApplyPendingOpenMode()
     XCTAssertTrue(app.compactPlayer, "a plain click keeps the picture in the mini")
     XCTAssertFalse(app.playbackDetached, "the picture does not jump back to the standalone window")
     XCTAssertEqual(

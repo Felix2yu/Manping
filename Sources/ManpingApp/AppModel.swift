@@ -547,6 +547,14 @@ import WebKit
     func debugSetDefaultOpenMode(_ mode: MacOpenMode) {
       for (key, value) in mode.values { _ = appSettings.set(key, value, capabilities: [key]) }
     }
+    /// Applies the open's pending placement at the point a successful media load would. Offline
+    /// tests never reach `playbackDidLoad`, so without this the placement they are testing is
+    /// never applied.
+    func debugApplyPendingOpenMode() {
+      guard let mode = pendingOpenMode else { return }
+      pendingOpenMode = nil
+      applyOpenMode(mode)
+    }
     func debugRequestNextPlayback() { requestNextPlayback() }
     func debugWaitForIdentity() async {
       while reportIdentity == nil { await Task.yield() }
