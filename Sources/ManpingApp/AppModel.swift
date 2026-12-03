@@ -1572,8 +1572,10 @@ import WebKit
     return true
   }
   /// Plays a video. `mode` is where it plays this time (a card's 小窗播放 or 在独立窗口播放);
-  /// nil uses 设置 › 打开视频时. Either way the choice is applied once, for this open: later
-  /// items (next part, playlist, related) stay where the picture is.
+  /// nil uses 设置 › 打开视频时 only while the picture is in the main window. When the mini
+  /// window or the standalone window already owns the picture, a plain click keeps it there: the
+  /// choice is applied once, for this open, and later items (next part, playlist, related) stay
+  /// where the picture is.
   func open(_ video: Video) { open(video, mode: nil) }
   func open(_ video: Video, startAt: Double, part: Int? = nil, mode: MacOpenMode? = nil) {
     open(video, startAt: startAt, part: part, mode: mode, useHistory: false)
@@ -1585,7 +1587,10 @@ import WebKit
     let placement = mode.map { OpenPlacement(mode: $0) } ?? defaultOpenPlacement
     startVideo(video, preservingQueue: false, part: part, startAt: startAt, useHistory: useHistory,
       detachedFromStart: placement.mode == .detached)
-    pendingOpenMode = placement
+    // A plain click (no explicit mode) keeps the picture where it already plays. When the mini
+    // window or the standalone window owns it, 设置 › 打开视频时 must not move the new video
+    // back to the main window or another window: the current placement stands.
+    pendingOpenMode = (mode == nil && playbackElsewhere) ? nil : placement
     // An explicit window opens right away; the media fills it when it loads, leaving the
     // window as it is by then.
     if let mode, [.compact, .detached].contains(mode) {

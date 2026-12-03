@@ -341,6 +341,25 @@ private struct SearchToolbarHarness: View {
     }
   }
 
+  func testClickingAnotherVideoWhileInMiniKeepsTheMini() async {
+    let app = model()
+    defer { app.shutdown() }
+    // 设置 › 打开视频时 = 独立窗口: a plain click would otherwise apply that placement again.
+    app.debugSetDefaultOpenMode(.detached)
+    await openVideo(app)
+    XCTAssertTrue(app.playbackDetached, "opened in the standalone window")
+    app.toggleCompactPlayer()
+    XCTAssertTrue(app.compactPlayer && !app.playbackDetached, "the picture moved to the mini")
+    let second = Video(bvid: "", title: "Second", cid: 1001, aid: 101)
+    app.open(second)
+    await app.debugVideoLoadRequest?.value
+    XCTAssertTrue(app.compactPlayer, "a plain click keeps the picture in the mini")
+    XCTAssertFalse(app.playbackDetached, "the picture does not jump back to the standalone window")
+    XCTAssertEqual(
+      app.overlays.filter(AppModel.isPlayerRoute).count, 0,
+      "the main window keeps its list beside the mini")
+  }
+
   func testSpaceKeepingPlaybackSurvivesRestoringThePlayerRoute() async {
     let app = model()
     defer { app.shutdown() }
