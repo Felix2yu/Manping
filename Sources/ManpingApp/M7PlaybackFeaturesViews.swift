@@ -250,7 +250,7 @@ struct PlaybackTimeline: View {
             }
             Capsule().fill(.white.opacity(0.32)).frame(width: width * buffered, height: Self.trackHeight)
             StreakShape(progress: fraction)
-              .fill(LinearGradient(colors: [Theme.accent.opacity(0.25), Theme.accent], startPoint: .leading, endPoint: .trailing))
+              .fill(Theme.accent.opacity(0.9))
               .frame(maxWidth: .infinity).frame(height: Self.trackHeight)
           }
           .frame(height: Self.hitHeight)
@@ -351,7 +351,7 @@ struct PlaybackTimeline: View {
   @ViewBuilder private var energyCurve: some View {
     if density.count > 1 {
       DanmakuDensityCurve(values: density)
-        .fill(LinearGradient(colors: [Theme.highlight.opacity(0.85), Theme.highlight.opacity(0.06)], startPoint: .top, endPoint: .bottom))
+        .fill(Theme.accent.opacity(0.28))
         .padding(.bottom, 1)
         .allowsHitTesting(false).accessibilityHidden(true)
     } else {

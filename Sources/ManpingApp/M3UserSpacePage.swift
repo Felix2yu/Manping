@@ -119,7 +119,7 @@ struct M3UserSpacePage: View {
           Theme.panel(scheme)
           if let banner = profile?.banner {
             CachedImage(url: banner).frame(height: 210).clipped()
-            LinearGradient(colors: [Theme.panel(scheme).opacity(0.2), Theme.panel(scheme)], startPoint: .top, endPoint: .bottom)
+            Theme.panel(scheme).opacity(0.86)
           }
         }.clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
       }

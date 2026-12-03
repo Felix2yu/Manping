@@ -335,15 +335,20 @@ private struct AIPresetChipBody: View {
       configuration.label.font(Theme.Font.caption.weight(selected ? .bold : .regular)).lineLimit(1)
         .padding(.horizontal, 12).frame(height: Theme.compactControlHeight)
         .foregroundStyle(selected ? Theme.onAccent : (isEnabled && !unavailable ? Theme.text(scheme) : Theme.disabledText(scheme)))
-        .background(Capsule().fill(selected ? Theme.accent
+        .background(Capsule().fill(selected ? Theme.accent.opacity(0.9)
           : configuration.isPressed ? Theme.fillPressed(scheme) : hovering ? Theme.fillHover(scheme) : Theme.fill(scheme)))
-        .overlay(Capsule().strokeBorder(selected ? .clear : Theme.separator(scheme), lineWidth: 1)
+        .overlay(Capsule().strokeBorder(selected ? Theme.accent.opacity(0.5) : Theme.separator(scheme), lineWidth: 1)
           .opacity(unavailable ? 1 : 0.9))
         .overlay {
           if unavailable { Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3, 3])).foregroundStyle(Theme.separator(scheme)) }
         }
+        .glassEffect(!isEnabled ? .identity
+          : selected ? .regular.tint(Theme.accent.opacity(0.22)).interactive()
+          : .regular.interactive(), in: Capsule())
         .contentShape(Capsule())
-        .onHover { value in withAnimation(Theme.hoverAnimation) { hovering = value } }
+        .scaleEffect(configuration.isPressed && isEnabled ? 0.97 : 1)
+        .onHover { value in withAnimation(Theme.hoverAnimation) { hovering = value && isEnabled } }
+        .animation(Theme.hoverAnimation, value: configuration.isPressed)
     }
 }
 

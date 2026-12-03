@@ -185,11 +185,12 @@ struct SettingsView: View {
   @ObservedObject var model: AppModel
   @ObservedObject var settings: M7SettingsModel
   @ObservedObject var selection: SettingsSelection
+  @ObservedObject private var palette = ThemePalette.shared
   var diagnosticTheme: AppTheme?
   var body: some View {
     SettingsLayout(model: model, settings: settings, selection: selection)
       .preferredColorScheme(diagnosticTheme?.colorScheme ?? model.theme.colorScheme)
-      .tint(Theme.accent)
+      .tint(palette.accent)
       .onAppear { settings.reload() }
       .alert("出了点问题", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
         Button("确定") { model.error = nil }
@@ -922,7 +923,7 @@ struct SettingRow: View {
         set: { settings.set(key, choices[$0].value) })) {
         ForEach(choices.indices, id: \.self) { Text(choices[$0].title).tag($0) }
       } label: { label }
-    case .number, .text, .directory, .executable:
+    case .number, .text, .color, .directory, .executable:
       LabeledContent { control } label: { label }
     }
   }
@@ -963,6 +964,14 @@ struct SettingRow: View {
         .help(key == .downloadNamingTemplate
           ? "可用占位符：{up} UP 主、{title} 标题、{bvid} BV 号、{cid} 分 P 编号、{page} 分 P 序号、{date} 投稿日期。未知占位符原样保留；多 P 未写 {page} 时自动补序号。"
           : "")
+    case .color:
+      HStack(spacing: 8) {
+        ColorPicker("", selection: Binding(
+          get: { Color(themeHex: settings.values.text(key)) },
+          set: { settings.set(key, .text($0.themeHex)) }))
+          .labelsHidden().frame(width: 44, height: 22)
+        Text(settings.values.text(key)).font(Theme.Font.caption.monospacedDigit()).foregroundStyle(.secondary)
+      }
     case .directory, .executable:
       HStack(spacing: 8) {
         Text(pathText).font(Theme.Font.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -984,7 +993,7 @@ struct SettingRow: View {
     case .toggle: 52
     case .number: 130
     case .directory, .executable: 360
-    case .text, .choice: 260
+    case .text, .color, .choice: 260
     }
   }
 

@@ -62,7 +62,7 @@ struct LiveInlineHeader: Equatable {
     if own {
       result.append(NSAttributedString(string: " ", attributes: attributes))
       let image = NSImage(size: NSSize(width: 19, height: 15), flipped: false) { rect in
-        Self.color(0x2ec0f7).withAlphaComponent(0.18).setFill()
+        NSColor(Theme.accent).withAlphaComponent(0.18).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
         ("我" as NSString).draw(
           at: NSPoint(x: 5, y: 2),

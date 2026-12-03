@@ -181,16 +181,26 @@ private struct ChipBody: View {
   let configuration: ButtonStyleConfiguration
   let selected: Bool
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.isEnabled) private var isEnabled
   @State private var hovering = false
   var body: some View {
     configuration.label.font(Theme.Font.caption).fontWeight(selected ? .semibold : .regular).lineLimit(1)
       .padding(.horizontal, 12).frame(height: Theme.compactControlHeight)
-      .foregroundStyle(selected ? Theme.accentText(scheme) : Theme.text(scheme))
+      .foregroundStyle(!isEnabled ? Theme.disabledText(scheme)
+        : selected ? Theme.accentText(scheme) : Theme.text(scheme))
       .background(Capsule().fill(
-        selected ? Theme.selectedFill(scheme)
+        selected ? Theme.accent.opacity(scheme == .dark ? 0.16 : 0.12)
           : configuration.isPressed ? Theme.fillPressed(scheme) : hovering ? Theme.fillHover(scheme) : Theme.fill(scheme)))
+      .overlay {
+        if selected { Capsule().strokeBorder(Theme.accent.opacity(0.36), lineWidth: 1) }
+      }
+      .glassEffect(!isEnabled ? .identity
+        : selected ? .regular.tint(Theme.accent.opacity(0.28)).interactive()
+        : .regular.interactive(), in: Capsule())
       .contentShape(Capsule())
-      .onHover { value in withAnimation(Theme.hoverAnimation) { hovering = value } }
+      .scaleEffect(configuration.isPressed && isEnabled ? 0.97 : 1)
+      .onHover { value in withAnimation(Theme.hoverAnimation) { hovering = value && isEnabled } }
+      .animation(Theme.hoverAnimation, value: configuration.isPressed)
   }
 }
 
@@ -380,13 +390,15 @@ private struct PlayerControlBody: View {
     configuration.label.font(.system(size: 13, weight: .medium))
       .foregroundStyle(active ? Theme.onAccent : .white.opacity(isEnabled ? 1 : 0.35))
       .padding(.horizontal, horizontalPadding).frame(minWidth: size, minHeight: size)
-      .background(Capsule().fill(
-        active ? Theme.accent
-          : configuration.isPressed ? .white.opacity(0.26)
-          : hovering || prominent ? .white.opacity(prominent ? 0.18 : 0.14) : .black.opacity(0.18)))
-      .overlay(Capsule().strokeBorder(.white.opacity(isEnabled ? 0.16 : 0.06), lineWidth: 0.5))
+      .background(Capsule().fill(active ? Theme.accent.opacity(0.22) : .clear))
+      .overlay(Capsule().strokeBorder(.white.opacity(isEnabled ? 0.18 : 0.06), lineWidth: 0.5))
+      .glassEffect(!isEnabled ? .identity
+        : active ? .regular.tint(Theme.accent.opacity(0.42)).interactive()
+        : .regular.tint(.black.opacity(hovering || prominent ? 0.18 : 0.28)).interactive(), in: Capsule())
       .contentShape(Capsule())
+      .scaleEffect(configuration.isPressed && isEnabled ? 0.96 : 1)
       .onHover { value in withAnimation(Theme.hoverAnimation) { hovering = value && isEnabled } }
+      .animation(Theme.hoverAnimation, value: configuration.isPressed)
   }
 }
 
@@ -452,8 +464,7 @@ struct StreakShape: Shape {
   }
 }
 
-/// A streak in the brand fade: the tail at 25% of `tint`, the head at 100%. `progress` trims it
-/// from the trailing side and the fade always spans the visible part.
+/// A solid accent streak. `progress` trims it from the trailing side without a colour fade.
 struct StreakFill: View {
   var progress: CGFloat = 1
   var tint: Color = Theme.accent
@@ -461,7 +472,7 @@ struct StreakFill: View {
     GeometryReader { geometry in
       let length = geometry.size.width * min(max(progress, 0), 1)
       StreakShape()
-        .fill(LinearGradient(colors: [tint.opacity(0.25), tint], startPoint: .leading, endPoint: .trailing))
+        .fill(tint.opacity(0.82))
         .frame(width: length, height: geometry.size.height)
     }
   }

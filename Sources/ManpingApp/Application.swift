@@ -406,7 +406,8 @@ import SwiftUI
       if let launchWindowSize { window.setContentSize(launchWindowSize) }
       window.contentView = NSHostingView(
         rootView: ContentView(model: model, diagnosticTheme: launchTheme)
-          .persistentAppStorage())
+          .persistentAppStorage()
+          .themeRevision())
     }
     window.delegate = self
     // AppKit crash-history restoration would block launch with a modal "reopen windows?" alert.

@@ -267,7 +267,7 @@ struct DebugFixtureImage: View {
   private var drawn: some View {
     GeometryReader { geometry in
       ZStack {
-        LinearGradient(colors: [color, color.opacity(0.55), .black.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        color
         if avatar {
           Image(systemName: "person.fill").font(.system(size: geometry.size.height * 0.5)).foregroundStyle(.white.opacity(0.85))
         } else {

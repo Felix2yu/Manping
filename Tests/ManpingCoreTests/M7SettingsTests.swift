@@ -24,6 +24,16 @@ final class M7SettingsTests: XCTestCase {
       XCTAssertEqual(error, expected, file: file, line: line)
     }
   }
+  func testAccentColorDefaultsNormalizesAndRejectsInvalidValues() {
+    var settings = MacSettings()
+    XCTAssertEqual(settings.text(.accentColor), AppAccentColor.defaultHex)
+    XCTAssertEqual(AppAccentColor.normalize("#8a4fff"), "8A4FFF")
+    XCTAssertTrue(settings.set(.accentColor, .text("#8a4fff"), capabilities: Set(MacSettingKey.allCases)))
+    XCTAssertEqual(settings.text(.accentColor), "8A4FFF")
+    XCTAssertFalse(settings.set(.accentColor, .text("red"), capabilities: Set(MacSettingKey.allCases)))
+    XCTAssertEqual(settings.text(.accentColor), "8A4FFF")
+  }
+
   func testPlayerBarSettingsDefaultsChoicesAndRanges() {
     var settings = MacSettings()
     XCTAssertEqual(PlayerControlBarPosition(settings: settings), .floating)

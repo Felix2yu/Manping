@@ -295,7 +295,9 @@ private struct PlayerPrimaryBody: View {
     configuration.label
       .foregroundStyle(Theme.backdrop(.dark))
       .frame(width: size, height: size)
-      .background(Circle().fill(Theme.mist.opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.78 : hovering ? 1 : 0.92)))
+      .glassEffect(!isEnabled ? .identity
+        : .regular.tint(Theme.mist.opacity(configuration.isPressed ? 0.78 : hovering ? 1 : 0.92)).interactive(),
+        in: Circle())
       .contentShape(Circle())
       .scaleEffect(configuration.isPressed ? 0.95 : 1)
       .onHover { value in withAnimation(Theme.hoverAnimation) { hovering = value && isEnabled } }

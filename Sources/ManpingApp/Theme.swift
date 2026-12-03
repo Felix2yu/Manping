@@ -1,4 +1,5 @@
 import AppKit
+import ManpingCore
 import SwiftUI
 
 // Source: BiliCopilot.UI/App.xaml and Controls/RootLayout.xaml at UI 896a062.
@@ -20,9 +21,10 @@ enum AppTheme: String, CaseIterable {
 // one accent, and Liquid Glass reserved for chrome that floats over content. Every value here
 // comes from docs/DesignSystem.md sections 3–6; views never spell a hex value or `Color(red:…)`.
 enum Theme {
-  static let accent = color(0x2EC0F7)
-  /// Ink on top of an accent fill (7.9:1 against the accent).
-  static let onAccent = color(0x04202C)
+  /// User-selectable accent from 设置 › 用户界面 › 主题色; blue by default.
+  static var accent: Color { ThemePalette.shared.accent }
+  /// Ink on top of an accent fill; flips to white for dark custom colours.
+  static var onAccent: Color { ThemePalette.shared.onAccent }
   /// Live status and unread counts; the same in both appearances.
   static let live = color(0xFF4F95)
   static let onLive = color(0x2A0614)
@@ -92,8 +94,8 @@ enum Theme {
   static func secondaryText(_ scheme: ColorScheme) -> Color { color(scheme == .dark ? 0xA3ABBA : 0x4F5766) }
   static func tertiaryText(_ scheme: ColorScheme) -> Color { color(scheme == .dark ? 0x858E9F : 0x646C7C) }
   static func disabledText(_ scheme: ColorScheme) -> Color { color(scheme == .dark ? 0x5E6676 : 0xA3A9B4) }
-  /// Accent used as text or icon colour; the raw accent is too light on the light panel.
-  static func accentText(_ scheme: ColorScheme) -> Color { color(scheme == .dark ? 0x6FD0F5 : 0x0A6E9E) }
+  /// Accent used as text or icon colour; derived from the chosen accent for contrast.
+  static func accentText(_ scheme: ColorScheme) -> Color { ThemePalette.shared.accentText(scheme) }
 
   // MARK: Status
   static func danger(_ scheme: ColorScheme) -> Color { color(scheme == .dark ? 0xFF7A72 : 0xC7372A) }
@@ -126,11 +128,83 @@ enum Theme {
   private static func ink(_ scheme: ColorScheme, dark: Double, light: Double) -> Color {
     scheme == .dark ? Color.white.opacity(dark) : Color.black.opacity(light)
   }
-  private static func color(_ hex: Int) -> Color {
+  fileprivate static func color(_ hex: Int) -> Color {
     Color(.sRGB,
       red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255,
       blue: Double(hex & 255) / 255)
   }
+}
+
+/// The single source of truth for the user's accent. `Theme` reads it statically so every
+/// existing call site follows the chosen colour; `revision` recreates window roots when it
+/// changes, which is rare and keeps poorly-invalidated static consumers correct.
+final class ThemePalette: ObservableObject, @unchecked Sendable {
+  static let shared = ThemePalette()
+
+  @Published private(set) var hex: String = AppAccentColor.defaultHex
+  @Published private(set) var revision = 0
+
+  private var red: Double = Double(0x2E) / 255
+  private var green: Double = Double(0xC0) / 255
+  private var blue: Double = Double(0xF7) / 255
+
+  func apply(hex: String) {
+    guard let normalized = AppAccentColor.normalize(hex), normalized != self.hex else { return }
+    let value = Int(normalized, radix: 16) ?? 0x2EC0F7
+    red = Double((value >> 16) & 255) / 255
+    green = Double((value >> 8) & 255) / 255
+    blue = Double(value & 255) / 255
+    self.hex = normalized
+    revision += 1
+  }
+
+  var accent: Color { Color(.sRGB, red: red, green: green, blue: blue) }
+
+  var onAccent: Color { relativeLuminance > 0.35 ? Theme.color(0x04202C) : .white }
+
+  func accentText(_ scheme: ColorScheme) -> Color {
+    let mix = scheme == .dark ? 0.28 : 0.38
+    let target = scheme == .dark ? 1.0 : 0.0
+    return Color(.sRGB,
+      red: red + (target - red) * mix,
+      green: green + (target - green) * mix,
+      blue: blue + (target - blue) * mix)
+  }
+
+  private var relativeLuminance: Double {
+    func linear(_ channel: Double) -> Double {
+      channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+  }
+}
+
+extension Color {
+  /// Sixhex-digit preference value, without `#`.
+  init(themeHex: String) {
+    let normalized = AppAccentColor.normalize(themeHex) ?? AppAccentColor.defaultHex
+    let value = Int(normalized, radix: 16) ?? 0x2EC0F7
+    self.init(.sRGB,
+      red: Double((value >> 16) & 255) / 255,
+      green: Double((value >> 8) & 255) / 255,
+      blue: Double(value & 255) / 255)
+  }
+
+  var themeHex: String {
+    let ns = NSColor(self).usingColorSpace(.deviceRGB) ?? NSColor(deviceRed: 0.18, green: 0.75, blue: 0.97, alpha: 1)
+    func byte(_ component: CGFloat) -> Int { Int((component * 255).rounded()) }
+    return String(format: "%02X%02X%02X", byte(ns.redComponent), byte(ns.greenComponent), byte(ns.blueComponent))
+  }
+}
+
+extension View {
+  /// Recreate this window's SwiftUI tree when the user changes the accent.
+  func themeRevision() -> some View { modifier(ThemeRevision()) }
+}
+
+private struct ThemeRevision: ViewModifier {
+  @ObservedObject var palette = ThemePalette.shared
+  func body(content: Content) -> some View { content.id(palette.revision) }
 }
 
 // MARK: - Buttons
@@ -280,22 +354,13 @@ struct SidebarRowStyle: ButtonStyle {
 
 // MARK: - Surfaces
 
-/// The window's layered backdrop: a cool base with two very low-chroma washes. It sits behind
-/// every page surface and is omitted from the player stage, where the picture owns the colour.
+/// The window's restrained backdrop: one solid layer with a uniform low-opacity wash. It sits
+/// behind every page surface and is omitted from the player stage, where the picture owns the colour.
 struct GlassBackdrop: View {
   @Environment(\.colorScheme) private var scheme
   var body: some View {
     Theme.panel(scheme)
-      .overlay {
-        LinearGradient(colors: [scheme == .dark ? Theme.raised(scheme).opacity(0.28) : .white.opacity(0.42), .clear],
-          startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.42))
-        RadialGradient(colors: [Theme.accent.opacity(scheme == .dark ? 0.13 : 0.085), .clear],
-          center: UnitPoint(x: 0.05, y: -0.05), startRadius: 0, endRadius: 720)
-        RadialGradient(colors: [Theme.live.opacity(scheme == .dark ? 0.06 : 0.035), .clear],
-          center: UnitPoint(x: 0.92, y: 1.02), startRadius: 0, endRadius: 780)
-        RadialGradient(colors: [Theme.highlight.opacity(scheme == .dark ? 0.03 : 0.02), .clear],
-          center: UnitPoint(x: 0.72, y: 0.08), startRadius: 0, endRadius: 560)
-      }
+      .overlay { Theme.raised(scheme).opacity(scheme == .dark ? 0.08 : 0.18) }
       .allowsHitTesting(false)
   }
 }

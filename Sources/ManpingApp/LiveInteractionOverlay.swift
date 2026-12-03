@@ -95,12 +95,7 @@ private struct LiveEffectCapsule: View {
     }.padding(.leading, 4).padding(.trailing, 16).frame(height: 44)
       .frame(maxWidth: effect.kind == .superChat ? 480 : nil)
       .foregroundStyle(effect.kind == .gift ? liveColor(0x2a1600) : .white)
-      .background(
-        LinearGradient(
-          colors: [tint.opacity(0.9), tint.opacity(0.25)], startPoint: .leading, endPoint: .trailing
-        ),
-        in: Capsule()
-      )
+      .background(tint.opacity(0.82), in: Capsule())
       .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
       .accessibilityLabel(effect.title + " " + effect.detail)
       .help(effect.detail)

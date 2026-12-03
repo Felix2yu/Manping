@@ -212,7 +212,7 @@ struct AIHighlightsContent: View {
       if result.density.count > 1 {
         ZStack(alignment: .bottomLeading) {
           DanmakuDensityCurve(values: normalized)
-            .fill(LinearGradient(colors: [Theme.highlight.opacity(0.85), Theme.highlight.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+            .fill(Theme.accent.opacity(0.28))
           GeometryReader { geometry in
             ForEach(Array(result.moments.enumerated()), id: \.offset) { _, moment in
               if let duration, duration > 0 {

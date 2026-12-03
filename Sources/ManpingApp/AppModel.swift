@@ -586,7 +586,11 @@ import WebKit
   ) { [weak self] in self?.error = $0 }
   var downloads: [DownloadRecord] { downloadQueue.records }
   @Published var showingDownloadOptions = false
-  @Published private(set) var appSettings = MacSettings.load(from: PerformanceEnvironment.defaults)
+  @Published private(set) var appSettings: MacSettings = {
+    let settings = MacSettings.load(from: PerformanceEnvironment.defaults)
+    ThemePalette.shared.apply(hex: settings.text(.accentColor))
+    return settings
+  }()
   private let scrollAcceleration = M7ScrollAcceleration()
   private let systemMedia = M7SystemMediaController()
   /// Starts from the saved preference: a launch with indexing off must not index (or keep) items.
@@ -851,6 +855,7 @@ import WebKit
     // settings change has to hand out a fresh one on next use.
     clientHistoryStorage = nil
     theme = AppTheme(rawValue: settings.text(.theme)) ?? .system
+    ThemePalette.shared.apply(hex: settings.text(.accentColor))
     playbackPreferences.codec = PlaybackCodec(rawValue: settings.text(.codec)) ?? .h264
     playbackPreferences.quality =
       settings.number(.quality) > 0 ? Int(settings.number(.quality)) : nil
@@ -2708,7 +2713,7 @@ import WebKit
     #if DEBUG
       if debugSuppressPlaybackWindows { return }
     #endif
-    let host = NSHostingView(rootView: DetachedPlaybackContent(model: self))
+    let host = NSHostingView(rootView: DetachedPlaybackContent(model: self).themeRevision())
     playbackWindow.onUserPlaced = { [weak self] in self?.userPlacedPicture() }
     playbackWindow.onFullScreen = { [weak self] in self?.setWindowFullScreen($0, detached: true) }
     playbackWindow.present(
@@ -2754,7 +2759,7 @@ import WebKit
       #if DEBUG
         if self.debugSuppressPlaybackWindows { return }
       #endif
-      let host = NSHostingView(rootView: MiniPlayerContent(model: self))
+      let host = NSHostingView(rootView: MiniPlayerContent(model: self).themeRevision())
       self.miniPlayer.present(content: host, aspect: self.playbackAspect) { [weak self] key in
         self?.miniPlayerKey(key)
       }

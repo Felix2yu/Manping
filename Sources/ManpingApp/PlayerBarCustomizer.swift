@@ -562,9 +562,7 @@ private struct PlayerBarBackdrop: View {
     GeometryReader { geometry in
       let size = geometry.size
       ZStack(alignment: .topLeading) {
-        RadialGradient(colors: [Color(red: 0.24, green: 0.56, blue: 0.69), Color(red: 0.11, green: 0.27, blue: 0.35),
-          Color(red: 0.04, green: 0.09, blue: 0.13)], center: UnitPoint(x: 0.25, y: 0.3), startRadius: 0,
-          endRadius: max(size.width, size.height) * 0.95)
+        Theme.stage
         Path { path in
           let points: [(CGFloat, CGFloat)] = [(0, 0.8), (0.15, 0.47), (0.24, 0.68), (0.37, 0.34), (0.52, 0.72), (0.66, 0.51), (1, 0.85)]
           path.move(to: CGPoint(x: 0, y: size.height))

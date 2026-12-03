@@ -5,6 +5,16 @@ import XCTest
 @testable import ManpingApp
 
 @MainActor final class VideoPresentationTests: XCTestCase {
+  func testThemePaletteNormalizesAccentAndBumpsRevision() {
+    let palette = ThemePalette()
+    let originalRevision = palette.revision
+    palette.apply(hex: "#8a4fff")
+    XCTAssertEqual(palette.hex, "8A4FFF")
+    XCTAssertEqual(palette.revision, originalRevision + 1)
+    palette.apply(hex: "8A4FFF")
+    XCTAssertEqual(palette.revision, originalRevision + 1)
+  }
+
   func testWebLinkPrefersBVOverAID() {
     let video = Video(bvid: "BV1sample001", title: "视频", aid: 123)
     XCTAssertEqual(CardActions.webURL(video)?.absoluteString, "https://www.bilibili.com/video/BV1sample001")

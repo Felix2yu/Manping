@@ -99,10 +99,7 @@ struct LiveMedalBadge: View {
         .white.opacity(0.22), in: Capsule())
     }.font(.system(size: 9)).foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 2)
       .background(
-        LinearGradient(
-          colors: medal.lighted
-            ? [liveColor(medal.startColor), liveColor(medal.endColor)] : [.gray, .gray],
-          startPoint: .leading, endPoint: .trailing), in: Capsule()
+        medal.lighted ? liveColor(medal.startColor) : Color.gray, in: Capsule()
       )
       .overlay(
         Capsule().strokeBorder(medal.lighted ? liveColor(medal.borderColor) : .gray, lineWidth: 0.5)

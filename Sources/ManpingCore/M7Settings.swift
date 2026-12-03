@@ -50,11 +50,23 @@ public enum PlayerArrowAction: String, CaseIterable, Sendable {
       : Self.speedChoices.last { $0 < current - 0.01 } ?? 0.25
   }
 }
+/// The accent stored in preferences as six hex digits, without a leading `#`.
+public enum AppAccentColor {
+  public static let defaultHex = "2EC0F7"
+  public static func normalize(_ value: String) -> String? {
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+      .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    guard trimmed.count == 6, trimmed.allSatisfy(\.isHexDigit) else { return nil }
+    return trimmed.uppercased()
+  }
+}
+
 /// Retired keys (Windows-only renderer switches and the old top navigation toggle) are no
 /// longer cases here and are never read; values already saved under their UserDefaults keys
 /// stay where they are. See `MacSettingsCatalog.retiredKeys`.
 public enum MacSettingKey: String, CaseIterable, Sendable {
-  case theme = "appTheme", codec = "preferredCodec", quality = "preferredVideoQuality", avoidP2P = "playWithoutP2P"
+  case theme = "appTheme", accentColor = "Manping.accentColor"
+  case codec = "preferredCodec", quality = "preferredVideoQuality", avoidP2P = "playWithoutP2P"
   case audioQuality = "Manping.audioQuality"
   case stepForward = "Manping.stepForward", stepBackward = "Manping.stepBackward", temporarySpeed = "Manping.temporarySpeed"
   case globalSpeed = "Manping.globalSpeed", bottomProgress = "Manping.bottomProgress", speed = "Manping.playbackSpeed"
@@ -125,7 +137,7 @@ public enum MacSettingValue: Sendable, Equatable, Codable {
   }
 }
 public enum MacSettingControl: Sendable {
-  case toggle, choice([MacSettingChoice]), number(ClosedRange<Double>, step: Double), text, directory, executable
+  case toggle, choice([MacSettingChoice]), number(ClosedRange<Double>, step: Double), text, color, directory, executable
 }
 public struct MacSettingChoice: Sendable {
   public let value: MacSettingValue
@@ -202,6 +214,7 @@ public enum MacSettingsCatalog {
     .init(.displayMode, .general, "行为", "播放显示模式", "打开视频时窗口的样子。", options([("default", "默认"), ("fullscreen", "全屏"), ("compact", "小窗")]), .text("default")),
     // 用户界面
     .init(.theme, .interface, "外观", "外观", "", options([("跟随系统", "跟随系统"), ("浅色", "浅色"), ("深色", "深色")]), .text("跟随系统")),
+    .init(.accentColor, .interface, "外观", "主题色", "按钮、选中态、强调元素和状态反馈都使用这个颜色。", .color, .text(AppAccentColor.defaultHex)),
     .init(.navPopular, .interface, "导航", "首页", "", .toggle, .bool(true)),
     .init(.navVideo, .interface, "导航", "分区", "", .toggle, .bool(true)),
     .init(.navLive, .interface, "导航", "直播", "", .toggle, .bool(true)),
@@ -392,6 +405,9 @@ public struct MacSettings: Sendable, Equatable {
       let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
       guard trimmed.count <= 512, !trimmed.contains("\0"), !trimmed.contains(where: \.isNewline) else { return nil }
       return .text(trimmed)
+    case (.color, .text(let hex)):
+      guard let normalized = AppAccentColor.normalize(hex) else { return nil }
+      return .text(normalized)
     case (.directory, .text(let path)), (.executable, .text(let path)):
       guard path.count <= 4096, !path.contains("\0"), !path.contains("\n"), !path.contains("\r") else { return nil }
       if case .directory = descriptor.control, !path.isEmpty, !path.hasPrefix("/") { return nil }
