@@ -30,28 +30,38 @@ public struct DanmakuComment: Equatable, Sendable {
 /// XML are never changed. Windows use the media clock supplied by the caller, not wall time: a
 /// paused player may flush every 100 ms without closing a window.
 ///
-/// A group covers the half-open interval `[first media time, first + 1 second)`. Its key is the
-/// exact text, color and mode; sender identity is deliberately absent. Non-scrolling, rich and
-/// unknown comments pass through. At the group limit a new key passes through unchanged; at the
-/// count limit a group is sealed and later comments start another group, so neither limit silently
-/// discards a line. Published comments are values and are never rewritten by a later ingest.
+/// A group covers the half-open interval `[first media time, first + window)`; `window` is a
+/// live-only preference, so each segment is counted on its own and a long stream never becomes one
+/// whole-video total. Its key is the exact text, color and mode; sender identity is deliberately
+/// absent. Non-scrolling, rich and unknown comments pass through. At the group limit a new key
+/// passes through unchanged; at the count limit a group is sealed and later comments start another
+/// group, so neither limit silently discards a line. Published comments are values and are never
+/// rewritten by a later ingest.
 public struct DanmakuBatchAggregator: Sendable {
   public struct Configuration: Sendable, Equatable {
     public static let enabledKey = "Manping.liveDanmakuAggregation"
+    public static let windowKey = "Manping.liveDanmakuAggregationWindow"
     public static let maximumGroupsKey = "Manping.liveDanmakuAggregationMaxGroups"
     public static let maximumCountKey = "Manping.liveDanmakuAggregationMaxCount"
+    public static let defaultWindow: TimeInterval = 1
+    public static let minimumWindow: TimeInterval = 0.5
+    public static let maximumWindow: TimeInterval = 5
     public static let defaultMaximumGroups = 64
     public static let defaultMaximumCount = 100
     public static let maximumAllowedGroups = 256
     public static let maximumAllowedCount = 1_000
 
     public var enabled: Bool
+    /// Length of one counting segment, in media-clock seconds.
+    public var window: TimeInterval
     public var maximumGroups: Int
     public var maximumCount: Int
 
-    public init(enabled: Bool = true, maximumGroups: Int = Self.defaultMaximumGroups,
-      maximumCount: Int = Self.defaultMaximumCount) {
+    public init(enabled: Bool = true, window: TimeInterval = Self.defaultWindow,
+      maximumGroups: Int = Self.defaultMaximumGroups, maximumCount: Int = Self.defaultMaximumCount) {
       self.enabled = enabled
+      self.window = window.isFinite ? min(Self.maximumWindow, max(Self.minimumWindow, window))
+        : Self.defaultWindow
       self.maximumGroups = min(Self.maximumAllowedGroups, max(1, maximumGroups))
       self.maximumCount = min(Self.maximumAllowedCount, max(2, maximumCount))
     }
@@ -60,7 +70,9 @@ public struct DanmakuBatchAggregator: Sendable {
     /// use the defaults; malformed or out-of-range stored limits are clamped.
     public static func load(from defaults: any PreferencesStore) -> Configuration {
       let enabled = defaults.object(forKey: enabledKey) == nil ? true : defaults.bool(forKey: enabledKey)
-      return Configuration(enabled: enabled,
+      let window = defaults.object(forKey: windowKey) == nil ? defaultWindow
+        : defaults.double(forKey: windowKey)
+      return Configuration(enabled: enabled, window: window,
         maximumGroups: defaults.object(forKey: maximumGroupsKey) == nil ? defaultMaximumGroups
           : defaults.integer(forKey: maximumGroupsKey),
         maximumCount: defaults.object(forKey: maximumCountKey) == nil ? defaultMaximumCount
@@ -86,7 +98,6 @@ public struct DanmakuBatchAggregator: Sendable {
     let sequence: UInt64
   }
 
-  public static let window: TimeInterval = 1
   public let configuration: Configuration
   private var groups: [Key: Group] = [:]
   private var order: [Key] = []
@@ -167,8 +178,14 @@ public struct DanmakuBatchAggregator: Sendable {
     nextSequence = 0
   }
 
+  /// Closes segments whose trailing edge reached `mediaTime`. This runs on every ingest and
+  /// flush, so a count stops being eligible as soon as its window ends — wall-clock flushes while
+  /// paused cannot expire it. Sealed lines are emitted once; the next duplicate starts a fresh
+  /// count for the next segment rather than accumulating over the video.
   private mutating func expire(at mediaTime: Double) {
-    let expired = order.filter { groups[$0].map { mediaTime >= $0.startedAt + Self.window } ?? false }
+    let expired = order.filter {
+      groups[$0].map { mediaTime >= $0.startedAt + configuration.window } ?? false
+    }
     for key in expired { seal(key) }
   }
 

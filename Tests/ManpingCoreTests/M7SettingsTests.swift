@@ -349,4 +349,20 @@ final class M7SettingsTests: XCTestCase {
     XCTAssertEqual(plan.rememberedIDs, ["1"])
   }
 
+  func testDanmakuAggregationWindowSettingMatchesAggregatorBounds() {
+    let descriptor = MacSettingsCatalog.descriptor(.liveDanmakuAggregationWindow)
+    guard case .number(let range, let step) = descriptor.control else {
+      return XCTFail("统计窗口应为数值设置")
+    }
+    XCTAssertEqual(range.lowerBound, DanmakuBatchAggregator.Configuration.minimumWindow)
+    XCTAssertEqual(range.upperBound, DanmakuBatchAggregator.Configuration.maximumWindow)
+    XCTAssertEqual(step, 0.5)
+    XCTAssertEqual(descriptor.defaultValue, .number(DanmakuBatchAggregator.Configuration.defaultWindow))
+    var settings = MacSettings()
+    XCTAssertTrue(settings.set(.liveDanmakuAggregationWindow, .number(99),
+      capabilities: Set(MacSettingKey.allCases)))
+    XCTAssertEqual(settings.number(.liveDanmakuAggregationWindow),
+      DanmakuBatchAggregator.Configuration.maximumWindow)
+  }
+
 }

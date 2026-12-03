@@ -176,4 +176,60 @@ final class DanmakuBatchAggregatorTests: XCTestCase {
     let digest = try XCTUnwrap(AIDanmakuDigest.make(originals, duration: 20))
     XCTAssertTrue(digest.allQuotes.allSatisfy { $0.text.hasPrefix("原文") && !$0.text.contains("×11") })
   }
+
+  func testConfigurableWindowExpiresAtItsOwnBoundaryAndStartsAFreshCount() {
+    var aggregator = DanmakuBatchAggregator(configuration: .init(window: 2.5))
+    for time in [10.0, 10.4, 10.8] {
+      aggregator.ingest(DanmakuComment(time: time, text: "投票"), at: time)
+    }
+    XCTAssertTrue(aggregator.flush(at: 12.4).isEmpty)
+    XCTAssertEqual(aggregator.pendingCount, 1)
+    XCTAssertEqual(aggregator.flush(at: 12.5).map(\.displayText), ["投票 ×3"])
+    XCTAssertEqual(aggregator.pendingCount, 0)
+
+    for time in [12.5, 12.6] {
+      aggregator.ingest(DanmakuComment(time: time, text: "投票"), at: time)
+    }
+    XCTAssertTrue(aggregator.flush(at: 14.9).isEmpty)
+    XCTAssertEqual(aggregator.flush(at: 15).map(\.displayText), ["投票 ×2"])
+  }
+
+  func testConsecutiveWindowsNeverAccumulateIntoAWholeVideoTotal() {
+    var aggregator = DanmakuBatchAggregator()
+    for (time, count) in [(10.0, 3), (11.0, 2), (12.0, 1)] {
+      for _ in 0..<count {
+        aggregator.ingest(DanmakuComment(time: time, text: "刷屏"), at: time)
+      }
+    }
+    let output = aggregator.flush(at: 12)
+    XCTAssertEqual(output.map(\.displayText), ["刷屏 ×3", "刷屏 ×2"])
+    XCTAssertEqual(aggregator.pendingCount, 1)
+    XCTAssertEqual(aggregator.flush(at: 13).map(\.displayText), [nil])
+  }
+
+  func testCountKeepsUpdatingUntilTheWindowClosesEvenWhilePaused() {
+    var aggregator = DanmakuBatchAggregator(configuration: .init(window: 2))
+    for _ in 0..<3 { aggregator.ingest(DanmakuComment(time: 30, text: "同款"), at: 30) }
+    for _ in 0..<50 { XCTAssertTrue(aggregator.flush(at: 30).isEmpty) }
+    aggregator.ingest(DanmakuComment(time: 30.5, text: "同款"), at: 30.5)
+    XCTAssertTrue(aggregator.flush(at: 31.9).isEmpty)
+    XCTAssertEqual(aggregator.flush(at: 32).map(\.displayText), ["同款 ×4"])
+  }
+
+  func testWindowPreferenceLoadsBoundsAndRejectsInvalidValues() {
+    let defaults = MemoryPreferences()
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window, 1)
+    defaults.set(2.5, forKey: DanmakuBatchAggregator.Configuration.windowKey)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window, 2.5)
+    defaults.set(100.0, forKey: DanmakuBatchAggregator.Configuration.windowKey)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window,
+      DanmakuBatchAggregator.Configuration.maximumWindow)
+    defaults.set(-3.0, forKey: DanmakuBatchAggregator.Configuration.windowKey)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window,
+      DanmakuBatchAggregator.Configuration.minimumWindow)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration(window: .nan).window, 1)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration(window: .infinity).window, 1)
+    XCTAssertNotEqual(DanmakuBatchAggregator.Configuration(window: 1),
+      DanmakuBatchAggregator.Configuration(window: 2), "a window change must rebuild the aggregator")
+  }
 }
