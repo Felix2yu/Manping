@@ -300,6 +300,7 @@ struct M3UserSpacePage: View {
       ForEach(entries) { entry in
         if case .video(let video) = entry.destination {
           VideoCard(video: video, action: { model.open(video) }, showPublishDate: true)
+            .equatable()
         }
       }
     }

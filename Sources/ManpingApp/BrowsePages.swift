@@ -242,17 +242,19 @@ struct BrowseVideoResults: View, Equatable {
   }
 
   var body: some View {
+    // 过滤一次即可；body 里多次引用这个属性会重复执行 O(items × rules) 的推荐过滤。
+    let items = visibleItems
     Group {
-      if visibleItems.isEmpty && feed.state.isLoading {
+      if items.isEmpty && feed.state.isLoading {
         VStack(spacing: 0) {
           if let header { header }
           PageStateView(.loading, title: "正在加载视频…")
         }
-      } else if visibleItems.isEmpty, let error = feed.state.error {
+      } else if items.isEmpty, let error = feed.state.error {
         PageStateView(.error,
           title: "没能加载视频", message: error, icon: "wifi.exclamationmark", actionTitle: "重试"
         ) { feed.loadNext() }
-      } else if visibleItems.isEmpty {
+      } else if items.isEmpty {
         PageStateView(title: "这里还没有视频", message: filtersRecommendations ? "推荐内容已被过滤规则隐藏，可在设置 › 推荐过滤中调整。" : "稍后刷新试试。", icon: "play.rectangle")
           .task(id: feed.state.nextCursor) {
             if filtersRecommendations, feed.state.hasMore, !feed.state.isLoading, feed.state.error == nil {
@@ -266,7 +268,7 @@ struct BrowseVideoResults: View, Equatable {
             columns: [GridItem(.adaptive(minimum: Theme.gridMinimum), spacing: Theme.gridSpacing)],
             spacing: Theme.gridSpacing
           ) {
-            ForEach(visibleItems) { video in
+            ForEach(items) { video in
               VideoCard(video: video, action: { open(video) }, filterRecommendation: filtersRecommendations ? { (kind: RecommendationRuleKind) in
                 if recommendationFilter.add(video: video, kind: kind).succeeded { feed.remove(videoID: video.id) }
               } : nil, hideRecommendation: filtersRecommendations ? {
@@ -276,6 +278,7 @@ struct BrowseVideoResults: View, Equatable {
                   FeedbackCenter.shared.failure("没能更新推荐反馈，偏好设置可能未写入。")
                 }
               } : nil)
+                .equatable()
             }
           }.cardGridContent().performanceScrollTarget(target: PerformanceOptions.scrollPage ?? "")
           if let error = feed.state.error {

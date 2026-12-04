@@ -413,6 +413,10 @@ extension EnvironmentValues {
   @Entry var cardGridHover: CardGridHover? = nil
   /// The tracker cards report to; nil outside a grid's `cardGridContent()`.
   @Entry var cardGridTracker: CardGridHover? = nil
+  /// The enclosing card's hover state, injected by `cardHover()`. Artwork and buttons inside a
+  /// card read this instead of adding hover regions of their own: a region inside scrolling
+  /// content is hit-tested again on every frame the content moves under a resting pointer.
+  @Entry var cardHoverState: CardHoverState? = nil
 }
 
 extension View {
@@ -639,6 +643,7 @@ private struct CardHover: ViewModifier {
     // The shadow lives on a background that only exists while hovered, so scrolling grids
     // never pay for an offscreen shadow pass per card.
     tracked(content
+      .environment(\.cardHoverState, state)
       .background {
         if hovering {
           let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)

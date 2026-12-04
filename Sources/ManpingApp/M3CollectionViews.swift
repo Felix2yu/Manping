@@ -203,6 +203,7 @@ struct M3CollectionResults: View {
   }
   private func videoCard(_ video: Video, entry: LibraryEntry) -> some View {
     VideoCard(video: video) { activate(entry) }
+      .equatable()
       .overlay(alignment: .topLeading) {
         if !collection.isSelecting, let mid = video.authorID, mid > 0 {
           Button { model.openOverlay(.userSpace(mid)) } label: {

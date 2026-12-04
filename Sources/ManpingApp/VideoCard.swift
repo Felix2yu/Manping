@@ -110,7 +110,12 @@ struct VideoCover: View {
   var bvid: String? = nil
   var watchedCompact = false
   @Environment(\.watchHistory) private var watchHistory
-  @State private var hovered = false
+  /// Inside a grid the card tracks the pointer once for every cell; a per-cover hover region
+  /// would make SwiftUI hit-test the moving content on every scroll frame. Outside a grid (the
+  /// moments feed) the cover keeps its own region so the watched artwork still responds.
+  @Environment(\.cardHoverState) private var cardHover
+  @State private var localHovered = false
+  private var hovered: Bool { cardHover?.hovered ?? localHovered }
 
   var body: some View {
     Group {
@@ -139,7 +144,7 @@ struct VideoCover: View {
       .overlay(alignment: .bottom) {
         if let watchHistory, let bvid { WatchProgressBar(store: watchHistory, bvid: bvid) }
       }
-      .onHover { hovered = $0 }
+      .modifier(CoverHoverRegion(enabled: cardHover == nil, hovered: $localHovered))
       .onAppear { if let bvid { watchHistory?.request(bvid) } }
   }
 
@@ -157,6 +162,20 @@ struct VideoCover: View {
     if value >= 100_000_000 { return String(format: "%.1f亿", Double(value) / 100_000_000) }
     if value >= 10_000 { return String(format: "%.1f万", Double(value) / 10_000) }
     return String(value)
+  }
+}
+
+/// The cover's own hover region, used only where no card grid tracks the pointer. In a grid the
+/// shared tracker already owns hover, and a region here would be hit-tested on every scroll frame.
+private struct CoverHoverRegion: ViewModifier {
+  let enabled: Bool
+  @Binding var hovered: Bool
+  @ViewBuilder func body(content: Content) -> some View {
+    if enabled {
+      content.onHover { hovered = $0 }
+    } else {
+      content
+    }
   }
 }
 
@@ -249,6 +268,15 @@ struct VideoCard: View {
     formatter.unitsStyle = .short
     return formatter
   }()
+}
+
+/// A card is equal when it shows the same video; the closures are the page's stable actions
+/// (`open`, the filter store), so a feed that appends a page does not rebuild every card that
+/// is already on screen. Environment and observed stores still invalidate the parts they own.
+extension VideoCard: Equatable {
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.video == rhs.video && lhs.showPublishDate == rhs.showPublishDate
+  }
 }
 
 private struct RecommendationFilterMenu: View {
@@ -368,19 +396,21 @@ struct CardMetadataLine: View {
   }
 }
 
-/// The UP 主 name on a card: card metadata colour, accent with an underline while hovered.
+/// The UP 主 name on a card: card metadata colour, accent with an underline while the card is
+/// hovered. It follows the card's tracker instead of adding a hover region of its own, so a
+/// scrolling grid never hit-tests this label as the content moves under the pointer.
 struct CardAuthorLinkStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View { AuthorLink(configuration: configuration) }
   private struct AuthorLink: View {
     let configuration: Configuration
-    @State private var hovered = false
+    @Environment(\.cardHoverState) private var cardHover
     @Environment(\.colorScheme) private var scheme
     var body: some View {
+      let hovered = cardHover?.hovered ?? false
       configuration.label
         .foregroundStyle(hovered ? Theme.accentText(scheme) : Theme.tertiaryText(scheme))
         .underline(hovered)
         .opacity(configuration.isPressed ? 0.7 : 1)
-        .onHover { hovered = $0 }
         .layoutPriority(1)
     }
   }

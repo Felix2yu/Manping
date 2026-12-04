@@ -185,7 +185,9 @@ struct M3HistoryPage: View {
     let remove = Button("从历史记录中删除", role: .destructive) { history.requestRemove(record) }
       .disabled(history.busy || history.isLoading)
     if case .video(let video) = record.entry.destination {
-      VideoCard(video: video, action: { model.open(video) }, menuExtra: AnyView(remove)).help(record.entry.subtitle)
+      VideoCard(video: video, action: { model.open(video) }, menuExtra: AnyView(remove))
+        .equatable()
+        .help(record.entry.subtitle)
     } else {
       LibraryEntryCard(entry: record.entry) { model.open(record.entry) }.contextMenu { remove }
     }
@@ -348,6 +350,7 @@ struct M3HistoryPage: View {
         HStack(alignment: .top, spacing: Theme.gridSpacing) {
           ForEach(archive.recent) { item in
             VideoCard(video: item.video, action: { model.open(item.video) })
+              .equatable()
               .frame(width: 240)
               .overlay(alignment: .topLeading) {
                 if archive.isDeleted(item.bvid) { ArchiveDeletedBadge() }
@@ -382,6 +385,7 @@ struct M3HistoryPage: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.gridMinimum), spacing: Theme.gridSpacing)], spacing: Theme.gridSpacing) {
           ForEach(section.items) { item in
             VideoCard(video: item.video, action: { model.open(item.video) })
+              .equatable()
               .overlay(alignment: .topLeading) {
                 if archive.isDeleted(item.bvid) { ArchiveDeletedBadge() }
               }
@@ -409,6 +413,7 @@ struct M3HistoryPage: View {
       LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.gridMinimum), spacing: Theme.gridSpacing)], spacing: Theme.gridSpacing) {
         ForEach(archive.later) { item in
           VideoCard(video: item.video, action: { model.open(item.video) })
+            .equatable()
             .overlay(alignment: .topLeading) {
               if archive.isDeleted(item.bvid) { ArchiveDeletedBadge() }
             }
@@ -450,6 +455,7 @@ struct M3HistoryPage: View {
       LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.gridMinimum), spacing: Theme.gridSpacing)], spacing: Theme.gridSpacing) {
         ForEach(archive.favoriteContents) { item in
           VideoCard(video: item.video, action: { model.open(item.video) })
+            .equatable()
             .overlay(alignment: .topLeading) {
               if archive.isDeleted(item.bvid) { ArchiveDeletedBadge() }
             }

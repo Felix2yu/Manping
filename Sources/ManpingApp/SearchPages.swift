@@ -50,6 +50,7 @@ struct LibraryResults: View {
               ForEach(library.entries) { entry in
                 if case .video(let video) = entry.destination {
                   VideoCard(video: video) { model.open(video) }
+                    .equatable()
                     .help(entry.subtitle)
                 } else { LibraryEntryCard(entry: entry) { model.open(entry) } }
               }

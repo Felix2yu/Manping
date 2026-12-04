@@ -26,6 +26,18 @@ import XCTest
     XCTAssertNil(CardActions.webURL(Video(bvid: "", title: "视频")))
   }
 
+  func testVideoCardEqualityFollowsTheVideoNotRebuiltClosures() {
+    let video = Video(bvid: "BV1sample001", title: "视频")
+    // 每次 body 都会重新创建 action 闭包；相等性只看视频，滚动/分页时才能复用已渲染卡片。
+    XCTAssertEqual(VideoCard(video: video, action: {}), VideoCard(video: video, action: {}))
+    XCTAssertNotEqual(
+      VideoCard(video: video, action: {}),
+      VideoCard(video: Video(bvid: "BV1sample002", title: "视频"), action: {}))
+    XCTAssertNotEqual(
+      VideoCard(video: video, action: {}),
+      VideoCard(video: video, action: {}, showPublishDate: true))
+  }
+
   func testDynamicVideoUsesDescriptionWhenTitleIsMissing() throws {
     let item = try dynamic(text: "动态正文", title: "  ")
     XCTAssertEqual(MomentVideoCard.title(for: item), "动态正文")
