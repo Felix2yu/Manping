@@ -106,6 +106,87 @@ import XCTest
     XCTAssertFalse(window.firstResponder === control)
   }
 
+  func testStaleTextFocusIsDroppedBeforeRekeyingWindow() {
+    let window = makeTestWindow()
+    defer { window.close() }
+    let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 100, height: 24))
+    window.contentView?.addSubview(field)
+    window.makeFirstResponder(field)
+    XCTAssertTrue(PlaybackKeyboardInput.blocksShortcut(window.firstResponder))
+
+    PlaybackKeyboardInput.resignStaleTextFocus(in: window)
+    XCTAssertFalse(PlaybackKeyboardInput.blocksShortcut(window.firstResponder))
+    // A window whose focus is not an editor stays untouched.
+    let control = NSView(frame: NSRect(x: 10, y: 50, width: 40, height: 20))
+    window.contentView?.addSubview(control)
+    window.makeFirstResponder(control)
+    PlaybackKeyboardInput.resignStaleTextFocus(in: window)
+    XCTAssertTrue(window.firstResponder === control)
+  }
+
+  /// The 「A 回主页」 leak: re-keying a window resurrects its stale field editor and the pending
+  /// character lands in it. Dropping the editor before (and after) the re-key must leave nothing
+  /// editable for the resurrected focus to land in.
+  func testRekeyingWindowKeepsDroppedTextFocusDropped() {
+    let window = makeTestWindow()
+    defer { window.close() }
+    let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 100, height: 24))
+    window.contentView?.addSubview(field)
+    window.makeFirstResponder(field)
+
+    PlaybackKeyboardInput.resignStaleTextFocus(in: window)
+    window.makeKeyAndOrderFront(nil)
+    PlaybackKeyboardInput.resignStaleTextFocus(in: window)
+    XCTAssertFalse(PlaybackKeyboardInput.blocksShortcut(window.firstResponder))
+  }
+
+  func testOutsideClickReleasesFieldFocus() {
+    let window = makeTestWindow()
+    defer { window.close() }
+    let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 100, height: 24))
+    window.contentView?.addSubview(field)
+    window.makeFirstResponder(field)
+    // A click inside the focused field keeps it (caret placement, selection).
+    let inside = field.convert(field.bounds, to: nil)
+    PlaybackKeyboardInput.resignFocusForOutsideClick(click(in: window, at: NSPoint(x: inside.midX, y: inside.midY)))
+    XCTAssertTrue(PlaybackKeyboardInput.blocksShortcut(window.firstResponder))
+    // A click elsewhere in the same window releases it.
+    PlaybackKeyboardInput.resignFocusForOutsideClick(click(in: window, at: NSPoint(x: 180, y: 80)))
+    XCTAssertFalse(PlaybackKeyboardInput.blocksShortcut(window.firstResponder))
+    // A click in a window without a focused editor is a no-op, not a crash.
+    PlaybackKeyboardInput.resignFocusForOutsideClick(click(in: window, at: NSPoint(x: 180, y: 80)))
+    XCTAssertFalse(PlaybackKeyboardInput.blocksShortcut(window.firstResponder))
+  }
+
+  /// 收藏夹等 sheet、弹窗保留原生按键：Esc 在那里取消对话框，而不是被路由当成退出播放
+  /// 连带关掉独立窗口。
+  func testKeysRouteOnlyToContentWindows() {
+    let content = makeTestWindow()
+    let sheet = makeTestWindow()
+    defer { content.close(); sheet.close() }
+    XCTAssertTrue(PlaybackKeyboardInput.routesKeys(to: content, contentWindows: [content]))
+    XCTAssertFalse(PlaybackKeyboardInput.routesKeys(to: sheet, contentWindows: [content]))
+    XCTAssertFalse(PlaybackKeyboardInput.routesKeys(to: sheet, contentWindows: []),
+      "辅助窗口不在内容窗口列表里，按键原样放行")
+  }
+
+  private func makeTestWindow() -> NSWindow {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    // Under ARC, letting close() also release the window double-frees it when the local
+    // reference goes out of scope, which crashes XCTest while draining its autorelease pool.
+    window.isReleasedWhenClosed = false
+    window.contentView = NSView()
+    // The click event needs a real window number to resolve `event.window`.
+    window.orderFrontRegardless()
+    return window
+  }
+
+  private func click(in window: NSWindow, at location: NSPoint) -> NSEvent {
+    NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1.0)!
+  }
+
   func testHeldKeyMatchesOnlyItsOwnRelease() {
     let right = event(rightKey, keyCode: 124)
     XCTAssertTrue(PlaybackShortcut.seekForward.matchesKeyUp(right))

@@ -691,6 +691,10 @@ import WebKit
     }
   }
   @Published private(set) var playbackDetached = false
+  /// 独立窗口: the right column (评论, 简介, 播放列表…) shows beside the stage while asked
+  /// for; the window always starts edge to edge (纯播放器), so opening or closing playback
+  /// resets this instead of carrying the last video's choice over.
+  @Published var detachedPanelShown = false
   private var artworkTask: Task<Void, Never>?
   private lazy var notifications = makeNotifications()
   lazy var playbackFeatures: PlaybackFeaturesModel = makePlaybackFeatures()
@@ -2687,6 +2691,7 @@ import WebKit
   /// main window. `closePlayer` clears any playback route, so the main window keeps its list.
   func closeDetachedPlayback() {
     userPlacedPicture()
+    detachedPanelShown = false
     closePlayer()
   }
   /// Moves the picture into the standalone window, shown as `displayMode` (a plain window
@@ -2696,6 +2701,7 @@ import WebKit
     finishBrowsingForPlacement()
     closeMiniPlayer(activateMain: false)
     playbackDetached = true
+    detachedPanelShown = false
     browsingBesidePlayback = true
     overlays.removeAll(where: Self.isPlayerRoute)
     // Remove the primary SwiftUI surface before creating its single new owner.
@@ -2780,6 +2786,7 @@ import WebKit
     restorePlaybackPage()
     if activateMain, let window = mainWindow {
       NSApp.activate()
+      PlaybackKeyboardInput.resignStaleTextFocus(in: window)
       window.makeKeyAndOrderFront(nil)
     }
   }

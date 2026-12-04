@@ -115,12 +115,54 @@ enum PlaybackKeyboardInput {
     guard let window, let responder = window.firstResponder, !blocksShortcut(responder) else { return }
     window.makeFirstResponder(nil)
   }
+
+  /// A window that lost key status keeps its field editor as first responder, and re-keying it
+  /// resurrects that focus — the shortcut's own character even leaks into the field when the
+  /// re-key happens inside key handling (A returning home typed into the search box). Drop the
+  /// stale editor before bringing a window back, so returning lands on the window itself.
+  @MainActor static func resignStaleTextFocus(in window: NSWindow?) {
+    guard let window, blocksShortcut(window.firstResponder) else { return }
+    window.makeFirstResponder(nil)
+  }
+
+  /// Clicking outside a focused text field releases its focus — in the clicked window, and just
+  /// before a click hands it key status (whose stale editor would otherwise resurrect). A click
+  /// inside the field keeps it for caret placement and selection; popovers and sheets carry no
+  /// editable first responder of their own, so their clicks never match.
+  @MainActor static func resignFocusForOutsideClick(_ event: NSEvent) {
+    guard let window = event.window, blocksShortcut(window.firstResponder),
+      let editor = window.firstResponder as? NSTextView else { return }
+    let region = clickKeepRegion(of: editor)
+    if region.convert(region.bounds, to: nil).contains(event.locationInWindow) { return }
+    window.makeFirstResponder(nil)
+  }
+
+  /// Whether the keyboard router may act on the key window: only the app's own content windows
+  /// (main, player surfaces, mini panel). Sheets, alerts, popovers and auxiliary windows keep
+  /// their native keys — Esc on a favorites sheet cancels the sheet instead of exiting playback.
+  @MainActor static func routesKeys(to window: NSWindow, contentWindows: [NSWindow]) -> Bool {
+    contentWindows.contains { $0 === window }
+  }
+
+  /// The editable region a click should keep: the field editor, widened to its enclosing field
+  /// control (SwiftUI text fields wrap the editor in bezel padding the editor frame misses).
+  private static func clickKeepRegion(of editor: NSTextView) -> NSView {
+    var view = editor.superview
+    while let candidate = view {
+      if candidate is NSTextField || String(describing: type(of: candidate)).contains("TextField") {
+        return candidate
+      }
+      view = candidate.superview
+    }
+    return editor
+  }
 }
 
 @MainActor final class PlaybackKeyboardRouter {
   private weak var delegate: AppDelegate?
   private var downMonitor: Any?
   private var upMonitor: Any?
+  private var clickMonitor: Any?
   private var resignObserver: NotificationCenter.ObservationToken?
   private var holdTask: Task<Void, Never>?
   private var shareTask: Task<Void, Never>?
@@ -142,6 +184,10 @@ enum PlaybackKeyboardInput {
     upMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
       self?.keyUp(event) ?? event
     }
+    clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+      PlaybackKeyboardInput.resignFocusForOutsideClick(event)
+      return event
+    }
     resignObserver = NotificationCenter.default.addObserver(for: NSWindow.DidResignKeyMessage.self) {
       [weak self] _ in
       self?.cancelHold()
@@ -156,15 +202,22 @@ enum PlaybackKeyboardInput {
     shareTask?.cancel(); shareTask = nil
     if let downMonitor { NSEvent.removeMonitor(downMonitor) }
     if let upMonitor { NSEvent.removeMonitor(upMonitor) }
+    if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
     if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
-    downMonitor = nil; upMonitor = nil; resignObserver = nil
+    downMonitor = nil; upMonitor = nil; clickMonitor = nil; resignObserver = nil
   }
 
   private func keyDown(_ event: NSEvent) -> NSEvent? {
-    guard let delegate, NSApp.keyWindow != nil else { return event }
-    if PlaybackKeyboardInput.blocksShortcut(NSApp.keyWindow?.firstResponder) {
+    guard let delegate, let key = NSApp.keyWindow else { return event }
+    // Sheets, alerts and popovers own the keyboard: Esc there cancels the dialog. Without this
+    // guard the router matched Esc as 退出播放 and closed the whole standalone window under a
+    // favorites sheet.
+    guard PlaybackKeyboardInput.routesKeys(to: key, contentWindows: delegate.model.contentWindows) else {
+      return event
+    }
+    if PlaybackKeyboardInput.blocksShortcut(key.firstResponder) {
       guard event.keyCode == 53 else { return event }
-      NSApp.keyWindow?.makeFirstResponder(nil)
+      key.makeFirstResponder(nil)
       return nil
     }
     if heldAction != nil && !event.isARepeat { cancelHold() }

@@ -84,7 +84,10 @@ import AppKit
     if let file = playbackWindowIDFile { try? FileManager.default.removeItem(at: file) }
     #endif
     fullScreen.reset()
-    if showMain { mainWindow?.makeKeyAndOrderFront(nil) }
+    if showMain {
+      PlaybackKeyboardInput.resignStaleTextFocus(in: mainWindow)
+      mainWindow?.makeKeyAndOrderFront(nil)
+    }
     closing = false
     callback?()
   }

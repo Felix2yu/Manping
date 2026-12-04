@@ -17,6 +17,7 @@ import SwiftUI
     var opened = false
     for url in urls.prefix(1) where model.openLink(url.absoluteString) { opened = true }
     if !opened { model.error = "无法识别这个链接，请检查是否为有效的 B 站或满屏链接。" }
+    PlaybackKeyboardInput.resignStaleTextFocus(in: window)
     NSApp.activate(); window?.makeKeyAndOrderFront(nil)
   }
   /// Dock menu: what is playing, pinned live rooms and the usual destinations.
@@ -91,7 +92,10 @@ import SwiftUI
       quit.target = NSApp
     }
   }
-  @objc private func showMainWindow() { window?.makeKeyAndOrderFront(nil) }
+  @objc private func showMainWindow() {
+    PlaybackKeyboardInput.resignStaleTextFocus(in: window)
+    window?.makeKeyAndOrderFront(nil)
+  }
   @objc private func showPlayer() { model.showPlayer() }
 
   // MARK: Menu bar item
@@ -139,6 +143,7 @@ import SwiftUI
     guard let name = sender.representedObject as? String else { return }
     let action = NSSelectorFromString(name)
     if action != #selector(togglePlayback) && action != #selector(nextEpisode) {
+      PlaybackKeyboardInput.resignStaleTextFocus(in: window)
       NSApp.activate(); window?.makeKeyAndOrderFront(nil)
     }
     NSApp.sendAction(action, to: self, from: sender)
@@ -149,6 +154,7 @@ import SwiftUI
     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
     guard userActivity.activityType == CSSearchableItemActionType,
       let link = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return false }
+    PlaybackKeyboardInput.resignStaleTextFocus(in: window)
     NSApp.activate(); window?.makeKeyAndOrderFront(nil)
     return model.openLink(link)
   }
@@ -279,7 +285,7 @@ import SwiftUI
         if ["--ui-playback-report", "--ui-report-seconds", "--ui-report-actions"].contains(args[index]), index + 1 < args.count {
           index += 2; continue
         }
-        if ["--ui-cdn-panel", "--ui-danmaku-panel", "--ui-danmaku-shield", "--ui-more-menu"].contains(args[index]) { index += 1; continue }
+        if ["--ui-cdn-panel", "--ui-danmaku-panel", "--ui-danmaku-shield", "--ui-more-menu", "--ui-danmaku-send"].contains(args[index]) { index += 1; continue }
         if args[index] == "--ui-seek-preview", index + 1 < args.count { index += 2; continue }
         // Playback stage screenshot checks (PlayerStageDebug).
         if args[index] == "--ui-player-placement", index + 1 < args.count { index += 2; continue }
@@ -1090,7 +1096,12 @@ import SwiftUI
   func performShortcut(_ action: PlaybackShortcut) {
     let player = activePlayer
     switch action {
-    case .home: window?.makeKeyAndOrderFront(nil)
+    case .home:
+      // The re-key happens inside key handling: drop the stale search focus on both sides, or
+      // the resurrected field editor leaks the shortcut's own character into it.
+      PlaybackKeyboardInput.resignStaleTextFocus(in: window)
+      window?.makeKeyAndOrderFront(nil)
+      PlaybackKeyboardInput.resignStaleTextFocus(in: window)
     case .player:
       if !model.mainShowsPlayer || model.playbackElsewhere { model.showPlayer() }
       else { model.cyclePlaybackWindows(from: NSApp.keyWindow) }

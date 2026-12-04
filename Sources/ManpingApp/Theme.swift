@@ -797,8 +797,8 @@ struct SegmentedTabs<Value: Hashable>: View {
           .help(overflow.map(\.1).joined(separator: "、")).accessibilityLabel("更多分段").demoAnchor("tab.more")
       }
     }.padding(2).glassEffect(.regular.interactive(), in: Capsule())
-      // macOS otherwise focuses the first option on launch, even when another one is selected.
-      .onAppear { focused = selection }
+      // Launch stays unfocused: focus belongs to the user's first Tab, not to appearing (assigning
+      // `focused` here used to park key focus on a tab the user never touched).
       .onChange(of: selection) { _, selected in
         if let focused, focused != selected { self.focused = nil }
       }
