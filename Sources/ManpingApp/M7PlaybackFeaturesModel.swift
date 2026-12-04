@@ -14,6 +14,13 @@ struct LocalSubtitleTrack: Identifiable, Equatable {
   let title: String
 }
 
+/// 弹幕发送成功的一次性反馈. The `id` changes per send, so a repeat send restarts the toast's
+/// own auto-dismiss timer instead of being cut short by the previous one.
+struct DanmakuSentFeedback: Equatable {
+  let text: String
+  let id = UUID()
+}
+
 enum LocalSubtitleFile {
   enum Failure: LocalizedError {
     case unsupportedType, notRegularFile, tooLarge, unreadable
@@ -80,6 +87,9 @@ enum LocalSubtitleFile {
   /// The track list for the current media is being read.
   @Published private(set) var tracksLoading = false
   @Published var message: String?
+  /// 发送成功的一次性反馈: floats over the stage and fades on its own, so it never takes a row
+  /// of the control bar. Errors stay in `message` (the bar row) because they need attention.
+  @Published var sentFeedback: DanmakuSentFeedback?
   private let service: BiliService
   private let fixtures: Bool
   private var identity: AuthSnapshot?
@@ -145,6 +155,7 @@ enum LocalSubtitleFile {
     }
     sending = true
     message = nil
+    sentFeedback = nil
     let current = generation
     let usesFixtures = fixtures
     sendTask = Task { [weak self, service] in
@@ -157,7 +168,8 @@ enum LocalSubtitleFile {
         guard let self, !Task.isCancelled, current == self.generation else { return }
         self.input = ""
         self.sending = false
-        self.message = self.fixtures ? "本地样本：已验证发送动作，未向真实账号发送。" : "弹幕已发送"
+        self.sentFeedback = DanmakuSentFeedback(
+          text: self.fixtures ? "本地样本：已验证发送动作，未向真实账号发送。" : "弹幕已发送")
       } catch is CancellationError {} catch {
         guard let self, current == self.generation, !Task.isCancelled else { return }
         self.sending = false
@@ -325,6 +337,7 @@ enum LocalSubtitleFile {
     tracks = []
     viewPoints = []
     message = nil
+    sentFeedback = nil
     localSubtitle = nil
     if clearInput { input = "" }
     sending = false
