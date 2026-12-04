@@ -44,7 +44,7 @@ struct LivePlayerPage: View {
   private enum Tab: String { case chat = "弹幕", info = "主播" }
 
   var body: some View {
-    PlayerPageLayout(showsPanel: !sidebarHidden, immersive: immersive) {
+    PlayerPageLayout(showsPanel: panelShown, immersive: immersive) {
       media
     } panel: {
       sidePanel
@@ -75,6 +75,7 @@ struct LivePlayerPage: View {
     }
     .onChange(of: sidebarHidden) { _, _ in updateComposerVisibility() }
     .onChange(of: immersive) { _, _ in updateComposerVisibility() }
+    .onChange(of: model.detachedPanelShown) { _, _ in updateComposerVisibility() }
     .onChange(of: tab) { _, _ in updateComposerVisibility() }
     // The one toolbar above the page (the main window's, or the standalone window's).
     // A room that never loaded has no known state; the error card speaks for it.
@@ -104,9 +105,31 @@ struct LivePlayerPage: View {
       composeDanmaku: { interaction.requestCompose() })
   }
   private func selectShortcutTab(_ target: Tab) {
-    sidebarHidden = false
+    if model.playbackDetached {
+      // The standalone window shows the column only while asked for; full screen stays pure.
+      guard !model.playbackWindowFullScreen else { return }
+      model.detachedPanelShown = true
+    } else {
+      sidebarHidden = false
+    }
     tab = tab == target ? (target == .chat ? .info : .chat) : target
     updateComposerVisibility()
+  }
+  /// 独立窗口: the column shows while `detachedPanelShown`; elsewhere the toolbar's state rules.
+  private var panelShown: Bool {
+    model.playbackDetached ? model.detachedPanelShown : !sidebarHidden
+  }
+  /// Full screen (of whichever window shows this page) keeps the pure player.
+  private var windowFullScreen: Bool {
+    model.playbackDetached ? model.playbackWindowFullScreen : model.mainWindowFullScreen
+  }
+  /// The standalone window has no page toolbar: its bar's 右侧栏 button drives
+  /// `detachedPanelShown` there; windowed inline playback keeps the toolbar's `sidebarHidden`.
+  private var panelShownBinding: Binding<Bool> {
+    if model.playbackDetached {
+      return Binding(get: { model.detachedPanelShown }, set: { model.detachedPanelShown = $0 })
+    }
+    return sidebarBinding
   }
 
   /// The room page; falls back to the requested id while the room is still loading.
@@ -134,10 +157,10 @@ struct LivePlayerPage: View {
       || interaction.pinned
   }
   private func updateComposerVisibility() {
-    interaction.sidebarComposerVisible = !immersive && !sidebarHidden && tab == .chat
+    interaction.sidebarComposerVisible = !immersive && panelShown && tab == .chat
   }
   private var barInputVisible: Bool {
-    !model.compactPlayer && (immersive || sidebarHidden || tab == .info)
+    !model.compactPlayer && (immersive || !panelShown || tab == .info)
   }
   private var controlBarPosition: PlayerControlBarPosition {
     PlayerControlBarPosition(settings: model.appSettings)
@@ -260,25 +283,29 @@ struct LivePlayerPage: View {
   /// Live rooms skip speed, subtitles, shaders, audio-only and downloads; 画质 is the room's own
   /// and 网络与节点 shows the current route (codec and line).
   private var barPage: PlayerBarPage {
-    PlayerBarPage(supported: PlayerBarPage.liveSupported, slots: [
-      .quality: .init(control: { AnyView(qualityMenu) }, menu: {
-        AnyView(Menu { qualityItems } label: {
-          Label(live.currentQuality.map { "画质 · \($0.title)" } ?? "画质", systemImage: PlayerBarItem.quality.symbol)
-        }.disabled((live.playback?.available ?? []).isEmpty))
-      }),
-      .network: .init(control: {
-        AnyView(Group {
-          if let stream = live.stream {
-            LiveRoutePill(codec: stream.codecName, line: live.currentLineNumber, host: live.currentLineHost)
-          }
-        })
-      }, menu: {
-        AnyView(Button { live.refresh() } label: {
-          Label(live.stream.map { LiveRoutePill.title(codec: $0.codecName, line: live.currentLineNumber) + " · 重新连接" } ?? "重新连接",
-            systemImage: PlayerBarItem.network.symbol)
-        })
-      }),
-    ], widths: [.network: 112])
+    PlayerBarPage(
+      // Full screen keeps the pure player: no 右侧栏 button, the toolbar covers windowed needs.
+      supported: windowFullScreen ? PlayerBarPage.liveSupported.subtracting([.panel]) : PlayerBarPage.liveSupported,
+      slots: [
+        .quality: .init(control: { AnyView(qualityMenu) }, menu: {
+          AnyView(Menu { qualityItems } label: {
+            Label(live.currentQuality.map { "画质 · \($0.title)" } ?? "画质", systemImage: PlayerBarItem.quality.symbol)
+          }.disabled((live.playback?.available ?? []).isEmpty))
+        }),
+        .network: .init(control: {
+          AnyView(Group {
+            if let stream = live.stream {
+              LiveRoutePill(codec: stream.codecName, line: live.currentLineNumber, host: live.currentLineHost)
+            }
+          })
+        }, menu: {
+          AnyView(Button { live.refresh() } label: {
+            Label(live.stream.map { LiveRoutePill.title(codec: $0.codecName, line: live.currentLineNumber) + " · 重新连接" } ?? "重新连接",
+              systemImage: PlayerBarItem.network.symbol)
+          })
+        }),
+        .panel: .panel(shown: panelShownBinding),
+      ], widths: [.network: 112])
   }
 
   @ViewBuilder private var qualityItems: some View {

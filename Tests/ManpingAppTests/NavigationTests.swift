@@ -364,6 +364,22 @@ private struct SearchToolbarHarness: View {
       "the main window keeps its list beside the mini")
   }
 
+  /// 独立窗口 starts edge to edge and forgets the right column (评论…) when it closes: the next
+  /// video must not inherit the previous one's panel.
+  func testDetachedRightPanelResetsOnOpenAndClose() async {
+    let app = model()
+    defer { app.shutdown() }
+    app.debugSetDefaultOpenMode(.detached)
+    await openVideo(app)
+    app.debugApplyPendingOpenMode()
+    XCTAssertTrue(app.playbackDetached)
+    XCTAssertFalse(app.detachedPanelShown, "a fresh standalone window plays edge to edge")
+    app.detachedPanelShown = true
+    app.closeDetachedPlayback()
+    XCTAssertFalse(app.detachedPanelShown, "closing the window forgets the column")
+    XCTAssertFalse(app.playbackDetached)
+  }
+
   func testSpaceKeepingPlaybackSurvivesRestoringThePlayerRoute() async {
     let app = model()
     defer { app.shutdown() }

@@ -224,14 +224,15 @@ enum StageAmbientRenderer {
 }
 
 #if DEBUG
-/// `--ui-player-placement detached|fullscreen` (screenshot checks): the offline video page moves
-/// its picture to the standalone window or full screen once, after it first appears.
+/// `--ui-player-placement detached|fullscreen|panel` (screenshot checks): the offline video page
+/// moves its picture to the standalone window (with its right column up for `panel`), to full
+/// screen, or to the plain standalone window once, after it first appears.
 @MainActor enum PlayerStageDebug {
   private static var taken = false
   static func takePlacement() -> String? {
     let args = ProcessInfo.processInfo.arguments
     guard !taken, let index = args.firstIndex(of: "--ui-player-placement"), index + 1 < args.count,
-      ["detached", "fullscreen"].contains(args[index + 1]) else { return nil }
+      ["detached", "fullscreen", "panel"].contains(args[index + 1]) else { return nil }
     taken = true
     return args[index + 1]
   }

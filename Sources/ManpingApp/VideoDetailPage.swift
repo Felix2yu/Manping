@@ -157,7 +157,22 @@ struct VideoDetailPage: View {
       .task {
         guard model.usesUIFixtures, let placement = PlayerStageDebug.takePlacement() else { return }
         try? await Task.sleep(for: .seconds(1.5))
-        if placement == "fullscreen" { model.togglePlayerFullScreen() } else { model.togglePlaybackWindow() }
+        if placement == "fullscreen" {
+          model.togglePlayerFullScreen()
+        } else {
+          model.togglePlaybackWindow()
+          if placement == "panel" { model.detachedPanelShown = true }
+        }
+      }
+      /// `--ui-danmaku-send` (screenshot checks): sends a fixture danmaku once the page loads, so
+      /// the 发送成功 toast and the control bar layout can be captured without typing. The
+      /// fixture stays paused, pinning the controls for the capture.
+      .task {
+        guard model.usesUIFixtures, ProcessInfo.processInfo.arguments.contains("--ui-danmaku-send") else { return }
+        try? await Task.sleep(for: .seconds(2.5))
+        fixturePaused = true
+        features.input = "示例弹幕 · 截图检查"
+        features.send(seconds: 30, requestLogin: {})
       }
       #endif
   }
@@ -203,8 +218,18 @@ struct VideoDetailPage: View {
       composeDanmaku: { composeShown = true; chrome.activity() })
   }
   private func selectShortcutSection(_ target: Section) {
-    if target == .info, section == .info, !sidebarHidden { sidebarHidden = true; return }
-    sidebarHidden = false
+    if model.playbackDetached {
+      // The standalone window shows the column only while asked for; full screen stays pure.
+      guard !model.playbackWindowFullScreen else { return }
+      if target == .info, section == .info, model.detachedPanelShown {
+        model.detachedPanelShown = false
+        return
+      }
+      model.detachedPanelShown = true
+    } else {
+      if target == .info, section == .info, !sidebarHidden { sidebarHidden = true; return }
+      sidebarHidden = false
+    }
     section = section == target ? .info : target
     userPickedSection = true
     chrome.activity()
@@ -227,24 +252,6 @@ struct VideoDetailPage: View {
   private func shortcutFavorite() {
     guard let aid = details?.video.aid, aid > 0 else { return }
     Task { if await interactions.loadFolders(aid: aid, requiresLogin: { model.showingLogin = true }) { showingFavorites = true } }
-  }
-
-  private struct LikeFeedbackBanner: View {
-    let feedback: LikeFeedback
-    @State private var appeared = false
-    var body: some View {
-      Label(feedback.text, systemImage: feedback.symbol)
-        .font(.system(size: 15, weight: .semibold))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .glassEffect(.regular.tint(Theme.accent.opacity(0.72)), in: Capsule())
-        .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
-        .scaleEffect(appeared ? 1 : 0.82)
-        .opacity(appeared ? 1 : 0)
-        .onAppear {
-          withAnimation(.spring(response: 0.32, dampingFraction: 0.68)) { appeared = true }
-        }
-    }
   }
 
   private var shareURL: URL? { CardActions.webURL(video) }
@@ -320,12 +327,24 @@ struct VideoDetailPage: View {
       }
       .overlay(alignment: .center) {
         if let likeFeedback {
-          LikeFeedbackBanner(feedback: likeFeedback)
+          StageFeedbackBanner(text: likeFeedback.text, symbol: likeFeedback.symbol)
             .padding(.bottom, 80)
             .allowsHitTesting(false)
             .task(id: likeFeedback) {
               try? await Task.sleep(for: .seconds(1.4))
               self.likeFeedback = nil
+            }
+        }
+      }
+      // 弹幕已发送: a transient float over the picture; the control bar keeps only its own rows.
+      .overlay(alignment: .center) {
+        if let sent = features.sentFeedback {
+          StageFeedbackBanner(text: sent.text, symbol: "checkmark.circle.fill")
+            .padding(.bottom, 128)
+            .allowsHitTesting(false)
+            .task(id: sent) {
+              try? await Task.sleep(for: .seconds(1.6))
+              features.sentFeedback = nil
             }
         }
       }
@@ -416,6 +435,8 @@ struct VideoDetailPage: View {
           }
         }
       }
+      // Errors and notices (发送失败, 字幕导入…) need attention, so they keep a bar row here;
+      // 发送成功 feedback floats over the stage instead (features.sentFeedback).
       if let message = features.message {
         Text(message).font(Theme.Font.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -435,16 +456,33 @@ struct VideoDetailPage: View {
   }
   /// 画质 and 字幕 come from this page; the rest of the bar is shared (设置 › 控制条).
   private var barPage: PlayerBarPage {
-    PlayerBarPage(slots: [
-      .quality: .quality(streams: playableStreams, selected: model.selectedStream,
-        choose: { model.changeQuality($0) }, audioStreams: model.manifest?.audio ?? [],
-        selectedAudio: model.selectedAudio, chooseAudio: { model.changeAudio($0) }),
-      .subtitle: .subtitle(features: features, player: player, filterAI: model.appSettings.bool(.filterAISubtitle)),
-    ], downloadEnabled: model.manifest != nil,
+    PlayerBarPage(
+      // Full screen keeps the pure player: no 右侧栏 button, the toolbar covers windowed needs.
+      supported: Set(windowFullScreen ? PlayerBarItem.allCases.filter { $0 != .panel } : PlayerBarItem.allCases),
+      slots: [
+        .quality: .quality(streams: playableStreams, selected: model.selectedStream,
+          choose: { model.changeQuality($0) }, audioStreams: model.manifest?.audio ?? [],
+          selectedAudio: model.selectedAudio, chooseAudio: { model.changeAudio($0) }),
+        .subtitle: .subtitle(features: features, player: player, filterAI: model.appSettings.bool(.filterAISubtitle)),
+        .panel: .panel(shown: panelShownBinding),
+      ], downloadEnabled: model.manifest != nil,
       bookmarkTime: { fixturePlayback ? fixtureTime : player.time },
       bookmarkSeek: { position in
         if fixturePlayback { fixtureTime = position } else { player.seek(position) }
       })
+  }
+  /// Full screen (of whichever window shows this page) keeps the pure player.
+  private var windowFullScreen: Bool {
+    model.playbackDetached ? model.playbackWindowFullScreen : model.mainWindowFullScreen
+  }
+  /// The standalone window has no page toolbar: its bar's 右侧栏 button (and the C / X
+  /// shortcuts) drive `detachedPanelShown` there; windowed inline playback keeps the toolbar's
+  /// `sidebarHidden` state.
+  private var panelShownBinding: Binding<Bool> {
+    if model.playbackDetached {
+      return Binding(get: { model.detachedPanelShown }, set: { model.detachedPanelShown = $0 })
+    }
+    return Binding(get: { !sidebarHidden }, set: { sidebarHidden = !$0 })
   }
   @ViewBuilder private var extraMenuItems: some View {
     let aid = details?.video.aid ?? video.aid

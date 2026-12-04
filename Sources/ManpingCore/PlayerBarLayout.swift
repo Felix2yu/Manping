@@ -5,7 +5,7 @@ import Foundation
 /// and never listed here.
 public enum PlayerBarItem: String, CaseIterable, Codable, Sendable {
   case quality, speed, subtitle, volume, danmakuSettings, screenshot, network, enhance, audioOnly, download
-  case mini, detached, fullscreen
+  case mini, detached, fullscreen, panel
 
   /// The name in the bar's hover bubble, the 「更多」 menu and VoiceOver.
   public var title: String {
@@ -23,6 +23,7 @@ public enum PlayerBarItem: String, CaseIterable, Codable, Sendable {
     case .mini: "小窗"
     case .detached: "独立窗口"
     case .fullscreen: "全屏"
+    case .panel: "右侧栏"
     }
   }
 
@@ -42,6 +43,7 @@ public enum PlayerBarItem: String, CaseIterable, Codable, Sendable {
     case .mini: "悬浮小窗继续看"
     case .detached: "在独立窗口播放"
     case .fullscreen: "进入或退出全屏幕"
+    case .panel: "查看评论、简介与播放列表"
     }
   }
 
@@ -61,6 +63,7 @@ public enum PlayerBarItem: String, CaseIterable, Codable, Sendable {
     case .mini: "pip.enter"
     case .detached: "macwindow.on.rectangle"
     case .fullscreen: "arrow.up.left.and.arrow.down.right"
+    case .panel: "sidebar.right"
     }
   }
 }
@@ -88,7 +91,7 @@ public struct PlayerBarFit: Equatable, Sendable {
 
 public enum PlayerBarLayout {
   public static let storageKey = "Manping.playerBarItems"
-  public static let defaultItems: [PlayerBarItem] = [.quality, .speed, .subtitle, .volume, .mini, .fullscreen]
+  public static let defaultItems: [PlayerBarItem] = [.quality, .speed, .subtitle, .volume, .panel, .mini, .fullscreen]
 
   // MARK: Persistence
 

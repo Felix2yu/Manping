@@ -625,6 +625,20 @@ extension PlayerBarPage.Slot {
       } label: { Label("字幕", systemImage: PlayerBarItem.subtitle.symbol) })
     })
   }
+
+  /// 右侧栏 (评论, 简介, 播放列表…): the toggle for whatever column the page keeps beside the
+  /// stage. The standalone window has no page toolbar, so its bar carries the only button.
+  @MainActor static func panel(shown: Binding<Bool>) -> Self {
+    Self(control: {
+      AnyView(Button { shown.wrappedValue.toggle() } label: {
+        Image(systemName: PlayerBarItem.panel.symbol)
+      }.buttonStyle(PlayerControlButtonStyle(size: 32, active: shown.wrappedValue))
+        .help(shown.wrappedValue ? "隐藏右侧栏" : "显示右侧栏")
+        .accessibilityLabel(shown.wrappedValue ? "隐藏右侧栏" : "显示右侧栏"))
+    }, menu: {
+      AnyView(Toggle(isOn: shown) { Label(PlayerBarItem.panel.title, systemImage: PlayerBarItem.panel.symbol) })
+    })
+  }
 }
 
 /// The panel's button row: the page's fixed left group (播放、下一个、时间、章节…), the 弹幕开关
@@ -718,7 +732,7 @@ struct PlayerBarRow<Leading: View>: View {
       slot.control()
     } else {
       switch item {
-      case .quality, .subtitle: EmptyView()
+      case .quality, .subtitle, .panel: EmptyView()
       case .speed: PlayerSpeedMenu(player: player, holdSpeed: model.appSettings.number(.temporarySpeed))
       case .volume: PlayerVolumeButton(player: player, maximum: model.appSettings.number(.maxVolume), shown: $volumeShown)
       case .danmakuSettings:
@@ -904,7 +918,7 @@ struct PlayerBarRow<Leading: View>: View {
       slot.menu()
     } else {
       switch item {
-      case .quality, .subtitle: EmptyView()
+      case .quality, .subtitle, .panel: EmptyView()
       case .speed:
         Menu { PlayerSpeedItems(player: player, holdSpeed: model.appSettings.number(.temporarySpeed)) } label: {
           Label("倍速 · " + PlayerSpeedItems.label(player.speed), systemImage: item.symbol)
@@ -1026,6 +1040,27 @@ struct ToolbarShareButton: View {
   let url: URL
   var body: some View {
     ShareLink(item: url) { ToolbarGroupIcon("square.and.arrow.up") }.help("分享").accessibilityLabel("分享")
+  }
+}
+
+/// Transient success feedback floating over the stage (弹幕已发送, 点赞成功…): it scales in once
+/// and the showing view fades it on its own timer, so it never takes a row of the control bar.
+struct StageFeedbackBanner: View {
+  let text: String
+  let symbol: String
+  @State private var appeared = false
+  var body: some View {
+    Label(text, systemImage: symbol)
+      .font(.system(size: 15, weight: .semibold))
+      .foregroundStyle(.white)
+      .padding(.horizontal, 16).padding(.vertical, 10)
+      .glassEffect(.regular.tint(Theme.accent.opacity(0.72)), in: Capsule())
+      .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
+      .scaleEffect(appeared ? 1 : 0.82)
+      .opacity(appeared ? 1 : 0)
+      .onAppear {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.68)) { appeared = true }
+      }
   }
 }
 

@@ -486,7 +486,9 @@ enum ShellPreferences {
   static let sidebarHiddenKey = "Manping.sidebarHidden"
 }
 
-/// The standalone playback window is a player-only surface: no page toolbar or information panel.
+/// The standalone playback window: a player-only surface without the page toolbar. The page's
+/// right column (评论, 简介…) docks beside the stage while the viewer asks for it (右侧栏 on
+/// the control bar, or the C / X shortcuts).
 struct DetachedPlaybackContent: View {
   @ObservedObject var model: AppModel
   var body: some View {
@@ -505,8 +507,9 @@ private struct DetachedPlaybackLayout: View {
   var body: some View {
     page
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      // The standalone window always uses the edge-to-edge player presentation.
-      .environment(\.immersivePlayback, true)
+      // The standalone window plays edge to edge; the right column (评论, 简介…) docks beside
+      // the stage only while asked for. Full screen stays pure whatever the column was doing.
+      .environment(\.immersivePlayback, model.playbackWindowFullScreen || !model.detachedPanelShown)
       // Windowed, its traffic lights sit over the content: the top control bar starts to
       // their right. Full screen has no lights.
       .environment(\.playerTopBarContentInset,

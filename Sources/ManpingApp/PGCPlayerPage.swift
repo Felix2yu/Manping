@@ -132,8 +132,18 @@ struct PGCPlayerPage: View {
       composeDanmaku: { composeShown = true; chrome.activity() })
   }
   private func selectShortcutTab(_ target: Tab) {
-    if target == .info, tab == .info, !sidebarHidden { sidebarHidden = true; return }
-    sidebarHidden = false
+    if model.playbackDetached {
+      // The standalone window shows the column only while asked for; full screen stays pure.
+      guard !model.playbackWindowFullScreen else { return }
+      if target == .info, tab == .info, model.detachedPanelShown {
+        model.detachedPanelShown = false
+        return
+      }
+      model.detachedPanelShown = true
+    } else {
+      if target == .info, tab == .info, !sidebarHidden { sidebarHidden = true; return }
+      sidebarHidden = false
+    }
     tab = tab == target ? .info : target
     chrome.activity()
   }
@@ -208,6 +218,18 @@ struct PGCPlayerPage: View {
             .padding(.bottom, controlBarPosition != .top && controlsShown ? 132 : 24)
         }
       }
+      // 弹幕已发送: a transient float over the picture; the control bar keeps only its own rows.
+      .overlay(alignment: .center) {
+        if let sent = features.sentFeedback {
+          StageFeedbackBanner(text: sent.text, symbol: "checkmark.circle.fill")
+            .padding(.bottom, 128)
+            .allowsHitTesting(false)
+            .task(id: sent) {
+              try? await Task.sleep(for: .seconds(1.6))
+              features.sentFeedback = nil
+            }
+        }
+      }
       .overlay(alignment: .bottom) {
         if model.appSettings.bool(.bottomProgress) {
           PlaybackProgressBar(clock: player.clock, duration: duration, override: playback.usesFixtures ? playback.fixturePosition : nil)
@@ -270,6 +292,8 @@ struct PGCPlayerPage: View {
             shown: $chaptersShown) { playback.seek($0) }
         }
       }
+      // Errors and notices (发送失败, 字幕…) need attention, so they keep a bar row here;
+      // 发送成功 feedback floats over the stage instead (features.sentFeedback).
       if let message = features.message {
         Text(message).font(Theme.Font.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -278,14 +302,31 @@ struct PGCPlayerPage: View {
   }
   /// 画质 and 字幕 come from this page; the rest of the bar is shared (设置 › 控制条).
   private var barPage: PlayerBarPage {
-    PlayerBarPage(slots: [
-      .quality: .quality(streams: streams, selected: playback.selectedStream, enabled: playback.manifest != nil,
-        choose: { playback.changeQuality($0) }, audioStreams: playback.manifest?.audio ?? [],
-        selectedAudio: playback.selectedAudio, chooseAudio: { playback.changeAudio($0) }),
-      .subtitle: .subtitle(features: features, player: player, filterAI: model.appSettings.bool(.filterAISubtitle)),
-    ], downloadEnabled: playback.manifest != nil,
+    PlayerBarPage(
+      // Full screen keeps the pure player: no 右侧栏 button, the toolbar covers windowed needs.
+      supported: Set(windowFullScreen ? PlayerBarItem.allCases.filter { $0 != .panel } : PlayerBarItem.allCases),
+      slots: [
+        .quality: .quality(streams: streams, selected: playback.selectedStream, enabled: playback.manifest != nil,
+          choose: { playback.changeQuality($0) }, audioStreams: playback.manifest?.audio ?? [],
+          selectedAudio: playback.selectedAudio, chooseAudio: { playback.changeAudio($0) }),
+        .subtitle: .subtitle(features: features, player: player, filterAI: model.appSettings.bool(.filterAISubtitle)),
+        .panel: .panel(shown: panelShownBinding),
+      ], downloadEnabled: playback.manifest != nil,
       bookmarkTime: { playback.usesFixtures ? playback.fixturePosition : player.time },
       bookmarkSeek: playback.seek)
+  }
+  /// Full screen (of whichever window shows this page) keeps the pure player.
+  private var windowFullScreen: Bool {
+    model.playbackDetached ? model.playbackWindowFullScreen : model.mainWindowFullScreen
+  }
+  /// The standalone window has no page toolbar: its bar's 右侧栏 button (and the C / X
+  /// shortcuts) drive `detachedPanelShown` there; windowed inline playback keeps the toolbar's
+  /// `sidebarHidden` state.
+  private var panelShownBinding: Binding<Bool> {
+    if model.playbackDetached {
+      return Binding(get: { model.detachedPanelShown }, set: { model.detachedPanelShown = $0 })
+    }
+    return Binding(get: { !sidebarHidden }, set: { sidebarHidden = !$0 })
   }
   @ViewBuilder private var debugMenuItems: some View {
     #if DEBUG

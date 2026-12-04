@@ -6,14 +6,15 @@ import XCTest
 final class PlayerBarLayoutTests: XCTestCase {
   // MARK: Catalog and defaults
 
-  func testCatalogHasThirteenNamedItemsAndTheDefaultBar() {
-    XCTAssertEqual(PlayerBarItem.allCases.count, 13)
-    XCTAssertEqual(Set(PlayerBarItem.allCases.map(\.title)).count, 13, "names must be unique")
+  func testCatalogHasFourteenNamedItemsAndTheDefaultBar() {
+    XCTAssertEqual(PlayerBarItem.allCases.count, 14)
+    XCTAssertEqual(Set(PlayerBarItem.allCases.map(\.title)).count, 14, "names must be unique")
     for item in PlayerBarItem.allCases {
       XCTAssertFalse(item.note.isEmpty, item.rawValue)
       XCTAssertFalse(item.symbol.isEmpty, item.rawValue)
     }
-    XCTAssertEqual(PlayerBarLayout.defaultItems, [.quality, .speed, .subtitle, .volume, .mini, .fullscreen])
+    XCTAssertEqual(PlayerBarLayout.defaultItems,
+      [.quality, .speed, .subtitle, .volume, .panel, .mini, .fullscreen])
     XCTAssertEqual(PlayerBarLayout.storageKey, "Manping.playerBarItems")
   }
 
