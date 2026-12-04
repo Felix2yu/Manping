@@ -38,6 +38,7 @@ private enum HistoryError: LocalizedError {
   private var pending: Set<String> = []
   private var outbox: [String: ReportBody] = [:]
   private var sessions: [String: UUID] = [:]
+  /// Sessions that already reported, per bvid: any send of a superseded one is dropped.
   private var seenSessions: [String: Set<UUID>] = [:]
   private var flushTask: Task<Void, Never>?
   private var reportTask: Task<Void, Never>?
@@ -286,10 +287,14 @@ private enum HistoryError: LocalizedError {
   #endif
 
   /// Mirrors the position already being sent to Bilibili into the local cache; only the
-  /// server upload depends on sync being enabled.
+  /// server upload depends on sync being enabled. Every heartbeat and the closing flush
+  /// advance the record, so reopening resumes where the viewer actually left off. A session
+  /// that already reported may not write again once a newer session took over — its late
+  /// sends would drag the position back to an older moment.
   func report(_ item: WatchProgressReporter.Item, seconds: Int, sessionID: UUID = UUID()) {
     guard !item.bvid.isEmpty, seconds >= 0,
-      seenSessions[item.bvid]?.contains(sessionID) != true else { return }
+      seenSessions[item.bvid]?.contains(sessionID) != true || sessions[item.bvid] == sessionID
+    else { return }
     let startedNewSession = sessions[item.bvid] != sessionID
     sessions[item.bvid] = sessionID
     seenSessions[item.bvid, default: []].insert(sessionID)

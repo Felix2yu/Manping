@@ -228,6 +228,27 @@ private actor HistoryTestTransport: AuthTransport {
     XCTAssertEqual(store.record("BV1fixture")?.progress, 5)
   }
 
+  /// 心跳与关闭时的 flush 必须在同一会话内持续推进本地记录（续播依赖它）；被新会话取代的
+  /// 旧会话仍不能把进度拖回去。
+  func testSuccessiveHeartbeatsOfOneSessionAdvanceTheRecord() {
+    let store = WatchHistoryStore(cacheURL: nil, outboxURL: nil)
+    store.configure(enabled: true, baseURL: "https://fixture.invalid")
+    let item = WatchProgressReporter.Item(aid: 1, cid: 2, bvid: "BV1fixture", duration: 600)
+    let session = UUID()
+    store.report(item, seconds: 30, sessionID: session)
+    XCTAssertEqual(store.record("BV1fixture")?.progress, 30)
+    store.report(item, seconds: 95, sessionID: session)
+    XCTAssertEqual(store.record("BV1fixture")?.progress, 95,
+      "同一会话的后续心跳必须推进记录，而不是把进度冻结在第一次上报")
+    store.report(item, seconds: 120, sessionID: session)
+    XCTAssertEqual(store.record("BV1fixture")?.progress, 120, "关闭播放时的 flush 也要落进记录")
+    let replaced = UUID()
+    store.report(item, seconds: 200, sessionID: replaced)
+    XCTAssertEqual(store.record("BV1fixture")?.progress, 200)
+    store.report(item, seconds: 30, sessionID: session)
+    XCTAssertEqual(store.record("BV1fixture")?.progress, 200, "被取代的旧会话不能拖回进度")
+  }
+
   func testLateOfficialHistoryCannotOverwriteANewViewingSession() async throws {
     let cacheURL = temporaryURL("history-cache")
     let outboxURL = temporaryURL("history-outbox")
