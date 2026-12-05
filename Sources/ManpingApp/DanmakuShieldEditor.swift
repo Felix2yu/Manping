@@ -41,10 +41,14 @@ struct DanmakuShieldEditor: View {
   @ViewBuilder private var settingsBody: some View {
     settingsRow("屏蔽来源", sourceDetail) { sourcePicker }
 
-    typeToggle("隐藏滚动弹幕", .scrolling)
-    typeToggle("隐藏顶部弹幕", .top)
-    typeToggle("隐藏底部弹幕", .bottom)
-    typeToggle("隐藏彩色弹幕", .colored)
+    settingsRow("隐藏类型", "选中的类型不会显示。") {
+      HStack(spacing: 6) {
+        typeChip("滚动", .scrolling)
+        typeChip("顶部", .top)
+        typeChip("底部", .bottom)
+        typeChip("彩色", .colored)
+      }
+    }
 
     settingsRow("智能屏蔽", "等级越高，隐藏的低质量弹幕越多；直播弹幕不受影响。") {
       Picker("", selection: levelBinding) {
@@ -234,13 +238,6 @@ struct DanmakuShieldEditor: View {
   }
 
   // MARK: - 动作
-
-  private func typeToggle(_ title: String, _ type: DanmakuFilterEdit.CommentType) -> some View {
-    settingsRow(title) {
-      Toggle("", isOn: Binding(get: { store.filter.hides(type) }, set: { store.apply(.hide(type, $0)) }))
-        .toggleStyle(.switch).controlSize(.small).labelsHidden()
-    }
-  }
 
   private func typeChip(_ title: String, _ type: DanmakuFilterEdit.CommentType) -> some View {
     let on = store.filter.hides(type)

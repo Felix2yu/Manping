@@ -646,7 +646,7 @@ private struct SettingsCategoryView: View {
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 18) {
           ForEach(MacSettingsCatalog.sections(of: group), id: \.title) { section in
             SettingsSectionCard(title: section.title, footer: footer(section.title)) {
               cardRows(section)
@@ -663,7 +663,7 @@ private struct SettingsCategoryView: View {
       }
       .task(id: focusRevision) {
         guard let section = focusSection else { return }
-        withAnimation(Theme.hoverAnimation) { proxy.scrollTo(anchor(section), anchor: .top) }
+        withAnimation(Theme.hoverAnimation) { proxy.scrollTo(section, anchor: .top) }
       }
     }
     .confirmationDialog("清除图片缓存？", isPresented: $confirmClear) {
