@@ -409,6 +409,8 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
   var onResizeEnded: (() -> Void)?
   private(set) var isResizing = false
   private var dragPoll: Timer?
+  private var dragReleaseMonitor: Any?
+  private var moveEndPending = false
   var danmakuFit: DanmakuFit { .miniPlayer }
   /// A key that acts nowhere here would fall through to AppKit and beep; the panel never wants
   /// that alert sound, so the responder chain stops here.
@@ -467,14 +469,22 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
     let start = frame
     let anchor = CGPoint(x: start.minX, y: start.maxY)
     let ratio = MiniPlayerLayout.aspect(contentAspectRatio.width / contentAspectRatio.height)
+    // 拖动事件可能快于屏幕刷新（高刷鼠标可达 125Hz），逐个 setFrame(display: true)
+    // 会同步强制重绘两倍于所需的帧。节流到一帧一次；松手事件总是立即处理，
+    // 让最终尺寸跟到指针落点，不受中间被跳过事件的影响。
+    var lastLayout = CACurrentMediaTime()
     while let next = nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-      if next.type == .leftMouseUp { break }
+      let released = next.type == .leftMouseUp
+      let now = CACurrentMediaTime()
+      guard released || now - lastLayout >= 1.0 / 60.0 else { continue }
+      lastLayout = now
       // Window coordinates move with the frame; convert every sample back to screen coordinates.
       let pointer = convertToScreen(NSRect(origin: next.locationInWindow, size: .zero)).origin
       let pointerScreen = MiniPlayerLayout.screen(for: CGRect(origin: pointer, size: .zero))
       let proposed = CGSize(width: anchor.x - pointer.x, height: pointer.y - anchor.y)
       let size = MiniPlayerLayout.resizedSize(start: start.size, proposed: proposed, aspect: ratio, screen: pointerScreen)
       setFrame(CGRect(x: anchor.x, y: anchor.y - size.height, width: size.width, height: size.height), display: true)
+      if released { break }
     }
     isResizing = false
     invalidateShadow()
@@ -482,21 +492,39 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
   }
 
   private func finishDragWhenReleased() {
-    dragPoll?.invalidate()
+    cancelDragWait()
     guard NSEvent.pressedMouseButtons & 1 != 0 else {
       onMoveEnded?(NSEvent.modifierFlags.contains(.option)); return
     }
     // The drag runs on after `performDrag` returned: wait for the button to come up.
-    let poll = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+    // 首选 mouseUp 事件，抬起即结束（原来 20Hz 轮询平均多等 25ms，还持续唤醒主线程）。
+    // 局部事件监视器只覆盖投递到本应用的事件；拖动终点落在别的窗口/空间时收不到，
+    // 因此保留低频轮询兜底，两条路径都汇到 endMove()，由 pending 标记保证只结算一次。
+    moveEndPending = true
+    dragReleaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+      MainActor.assumeIsolated { self?.endMove() }
+      return event
+    }
+    let poll = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
-        self?.dragPoll?.invalidate()
-        self?.dragPoll = nil
-        self?.onMoveEnded?(NSEvent.modifierFlags.contains(.option))
+        self?.endMove()
       }
     }
     RunLoop.main.add(poll, forMode: .common)
     dragPoll = poll
+  }
+
+  private func endMove() {
+    guard moveEndPending else { return }
+    cancelDragWait()
+    onMoveEnded?(NSEvent.modifierFlags.contains(.option))
+  }
+
+  private func cancelDragWait() {
+    moveEndPending = false
+    if let monitor = dragReleaseMonitor { NSEvent.removeMonitor(monitor); dragReleaseMonitor = nil }
+    dragPoll?.invalidate(); dragPoll = nil
   }
 }
 

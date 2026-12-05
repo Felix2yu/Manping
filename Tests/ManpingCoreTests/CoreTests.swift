@@ -89,6 +89,14 @@ final class CoreTests: XCTestCase {
     XCTAssertEqual(parsed.audio.count, 1)
     XCTAssertEqual(parsed.duration, 12.5)
   }
+  /// 空间投稿列表（arc/search 的 vlist）只带 `created`，置顶接口才用 `pubdate`；两者都要能
+  /// 解析出投稿时间，否则列表卡片缺日期而置顶有。
+  func testVideoParseReadsPublishTimeFromEveryFieldShape() throws {
+    XCTAssertEqual(try Video.parse(["bvid": "BV1x", "title": "a", "pubdate": 1_700_000_100]).publishedAt, 1_700_000_100)
+    XCTAssertEqual(try Video.parse(["bvid": "BV1x", "title": "b", "ctime": 1_700_000_200]).publishedAt, 1_700_000_200)
+    XCTAssertEqual(try Video.parse(["bvid": "BV1x", "title": "c", "created": 1_700_000_300]).publishedAt, 1_700_000_300)
+    XCTAssertNil(try Video.parse(["bvid": "BV1x", "title": "d"]).publishedAt)
+  }
   func testPersistenceRecoversInterruptedTasks() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

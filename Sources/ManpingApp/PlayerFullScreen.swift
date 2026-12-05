@@ -167,9 +167,13 @@ import SwiftUI
     isExit: Bool = false, completion: (@MainActor @Sendable () -> Void)? = nil) {
     movingWindow = window
     exitTarget = isExit ? frame : nil
-    // The layout switch (sidebar, toolbar, right column) lands at the current size first.
-    window.contentView?.layoutSubtreeIfNeeded()
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || duration <= 0 {
+    let instant = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || duration <= 0
+    if !instant {
+      // The layout switch (sidebar, toolbar, right column) lands at the current size first.
+      // 即时路径直接 setFrame 到最终尺寸，由 AppKit 统一布局，提前布局整页是多余的。
+      window.contentView?.layoutSubtreeIfNeeded()
+    }
+    if instant {
       finishMove(finalFrame: frame)
       completion?()
       return

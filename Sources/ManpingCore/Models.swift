@@ -70,7 +70,8 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
       views: (stat?["view"] as? Int) ?? (object["play"] as? Int) ?? 0,
       cid: JSONValue.int64(object["cid"]), description: object["desc"] as? String,
       aid: aid, authorID: JSONValue.int64(owner?["mid"]), avatar: JSONValue.url(owner?["face"]),
-      publishedAt: JSONValue.int64(object["pubdate"] ?? object["ctime"]),
+      // 空间投稿列表（arc/search 的 vlist）只带 created；其余接口用 pubdate / ctime。
+      publishedAt: JSONValue.int64(object["pubdate"] ?? object["ctime"] ?? object["created"]),
       subtitle: object["subtitle"] as? String ?? object["pubdate_text"] as? String,
       recommendationReason: (object["rcmd_reason"] as? [String: Any])?["content"] as? String
         ?? (object["rcmd_reason_style"] as? [String: Any])?["text"] as? String

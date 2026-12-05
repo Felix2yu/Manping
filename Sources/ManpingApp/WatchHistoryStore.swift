@@ -58,6 +58,8 @@ private enum HistoryError: LocalizedError {
   private var blockedUntil: Date?
   private var officialBlockedUntil: Date?
   private var persistTask: Task<Void, Never>?
+  /// 每次写盘任务递增：旧任务返回时不回写，也不清除新任务的引用。
+  private var persistGeneration: UInt64 = 0
   /// 令牌输入的防抖提交；逐字符写盘会让 configure 反复判定「地址变了」并清空缓存。
   private var tokenCommitTask: Task<Void, Never>?
   /// 用户在设置里填写的原始地址，用于在令牌提交时重算校验状态。
@@ -159,19 +161,33 @@ private enum HistoryError: LocalizedError {
 
   /// One task owns the disk write. A screenful of cards and a 30-second report otherwise
   /// rewrite the whole (unbounded) cache on the main actor several times per minute.
+  /// JSON 编码与原子写是纯 I/O，放到 utility 线程；回到主线程时只在快照内容确实变化时
+  /// 才赋给 `@Published`，避免每次心跳/合并都发一次 objectWillChange 让整屏卡片重算。
   private func persist(immediate: Bool = false) {
     guard let cacheURL else { return }
     if immediate {
+      // 设置变更、清缓存、播放器退出要立刻落盘，保留同步语义；这类调用低频，不在滚动路径上。
+      // save 原样返回快照，不必再赋给 records 触发一次无谓发布。
       persistTask?.cancel(); persistTask = nil
-      records = WatchHistoryCache.save(records, to: cacheURL)
+      persistGeneration &+= 1
+      _ = WatchHistoryCache.save(records, to: cacheURL)
       return
     }
     guard persistTask == nil else { return }
-    persistTask = Task { [weak self] in
+    persistGeneration &+= 1
+    let generation = persistGeneration
+    let storageGeneration = self.storageGeneration
+    let snapshot = records
+    persistTask = Task.detached(priority: .utility) { [weak self] in
       try? await Task.sleep(for: .milliseconds(800))
-      guard let self, !Task.isCancelled, let cacheURL = self.cacheURL else { return }
-      self.records = WatchHistoryCache.save(self.records, to: cacheURL)
-      self.persistTask = nil
+      guard !Task.isCancelled else { return }
+      let saved = WatchHistoryCache.save(snapshot, to: cacheURL)
+      await MainActor.run {
+        guard let self, self.storageGeneration == storageGeneration,
+          self.persistGeneration == generation else { return }
+        if saved != self.records { self.records = saved }
+        self.persistTask = nil
+      }
     }
   }
 
@@ -271,9 +287,14 @@ private enum HistoryError: LocalizedError {
         self.officialBlockedUntil = Date().addingTimeInterval(60)
       } else {
         self.officialBlockedUntil = nil
+        // 逐条写字典会给每条记录发一次 objectWillChange：一屏卡片因此重算多次。
+        // 在局部副本上合并，只有确实产出新值时才整体发布一次。
+        var merged = self.records
         for (bvid, record) in fetched where sessionsAtRequest[bvid] == self.sessions[bvid] {
-          self.records[bvid] = WatchHistoryMerge.choose(self.records[bvid], record)
+          let candidate = WatchHistoryMerge.choose(merged[bvid], record)
+          if merged[bvid] != candidate { merged[bvid] = candidate }
         }
+        if merged != self.records { self.records = merged }
       }
       self.persist()
       self.officialTask = nil
@@ -305,8 +326,10 @@ private enum HistoryError: LocalizedError {
     let viewAt = startedNewSession ? now : (records[item.bvid]?.viewAt).flatMap { existing in
       (existing > now - 7200 && existing < now + 7200) ? existing : nil
     } ?? now
-    records[item.bvid] = WatchRecord(bvid: item.bvid, watched: true, progress: seconds,
+    let updated = WatchRecord(bvid: item.bvid, watched: true, progress: seconds,
       duration: item.duration, finished: finished, viewAt: viewAt)
+    // 心跳在同一秒可能重复上报相同进度；相同值不发布，避免整屏封面跟着重算。
+    if records[item.bvid] != updated { records[item.bvid] = updated }
     requested.insert(item.bvid)
     persist()
     guard canConnect else { return }
@@ -417,10 +440,13 @@ private enum HistoryError: LocalizedError {
       }
       let decoded = try JSONDecoder().decode(QueryResponse.self, from: data)
       guard decoded.status == "success" else { failPending(ids); return }
+      var merged = self.records
       for (bvid, record) in decoded.data ?? [:] where ids.contains(bvid)
         && sessionsAtRequest[bvid] == self.sessions[bvid] {
-        records[bvid] = WatchHistoryMerge.choose(records[bvid], record)
+        let candidate = WatchHistoryMerge.choose(merged[bvid], record)
+        if merged[bvid] != candidate { merged[bvid] = candidate }
       }
+      if merged != self.records { self.records = merged }
       requested.formUnion(ids)
       noteSuccess(); persist()
     } catch {

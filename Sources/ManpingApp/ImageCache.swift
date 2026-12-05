@@ -49,6 +49,29 @@ private final class DecodedImageMemory: @unchecked Sendable {
   }
 }
 
+/// Lock-protected eviction debt. Swift 6 forbids mutable nonisolated statics, so the counters
+/// live in a class just like the decoded-image tier does.
+private final class TrimDebt: @unchecked Sendable {
+  private let lock = NSLock()
+  private var bytes = 0
+  private var last = Date.distantPast
+
+  /// Records a write and reports whether the directory is due for an LRU pass.
+  func noteWrite(_ count: Int) -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    bytes += count
+    let now = Date()
+    let due = bytes >= 8 * 1024 * 1024 || now.timeIntervalSince(last) >= 300
+    if due { bytes = 0; last = now }
+    return due
+  }
+
+  func reset() {
+    lock.lock(); defer { lock.unlock() }
+    bytes = 0; last = .distantPast
+  }
+}
+
 actor ImageCache {
   static let shared = ImageCache()
   private var pending: [String: Task<DecodedImage, Error>] = [:]
@@ -84,7 +107,7 @@ actor ImageCache {
       let flights = Array(pending.values)
       for flight in flights { flight.cancel() }
       for flight in flights { _ = await flight.result }
-      pending.removeAll(); memory.removeAll()
+      pending.removeAll(); memory.removeAll(); Self.trimDebt.reset()
       if FileManager.default.fileExists(atPath: directory.path) {
         try FileManager.default.removeItem(at: directory)
       }
@@ -106,9 +129,7 @@ actor ImageCache {
       return image
     }
     if let task = pending[key] {
-      let image = try await task.value
-      guard generation == revision, !clearing else { throw CancellationError() }
-      return image
+      return try await awaitFlight(task, key: key, memoryKey: nil, revision: revision)
     }
     let directory = directory
     let diskLimit = diskLimit
@@ -134,22 +155,46 @@ actor ImageCache {
       try Task.checkCancellation()
       try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       try? data.write(to: file, options: .atomic)
-      Self.trimDisk(directory, limit: diskLimit)
+      // 淘汰只在累计写入达到阈值时才做：逐张枚举排序会把每张新封面的 I/O 放大成
+      // 全目录扫描（本机 510 文件/201MB 已越过 200MB 上限）。
+      Self.noteDiskWrite(bytes: data.count, directory: directory, limit: diskLimit)
       return image
     }
     pending[key] = task
-    do {
-      let image = try await task.value
-      guard generation == revision, !clearing else { throw CancellationError() }
-      pending[key] = nil
-      memory.insert(image, for: memoryKey)
-      return image
-    } catch {
-      if generation == revision { pending[key] = nil }
-      throw error
+    return try await awaitFlight(task, key: key, memoryKey: memoryKey, revision: revision)
+  }
+
+  /// `Task.detached` does not inherit its parent's cancellation: a card that scrolls off
+  /// screen would otherwise keep downloading and decoding to completion. Bridge the caller's
+  /// cancellation to the flight. `memoryKey` is nil for a second waiter on the same flight —
+  /// only the creator owns inserting into the decoded tier and clearing `pending`.
+  private func awaitFlight(_ task: Task<DecodedImage, Error>, key: String,
+    memoryKey: String?, revision: UInt64) async throws -> DecodedImage {
+    try await withTaskCancellationHandler {
+      do {
+        let image = try await task.value
+        guard generation == revision, !clearing else { throw CancellationError() }
+        if let memoryKey {
+          pending[key] = nil
+          memory.insert(image, for: memoryKey)
+        }
+        return image
+      } catch {
+        if generation == revision { pending[key] = nil }
+        throw error
+      }
+    } onCancel: {
+      task.cancel()
     }
   }
+
+  /// ImageIO 解码是 CPU 密集工作。快速滚动时大量封面同时解码会与主线程布局争抢核心；
+  /// 在 utility 线程上限流，等待槽位的时间远小于多出来的解码争抢。
+  private nonisolated static let decodeSlots = DispatchSemaphore(value: 6)
+
   private nonisolated static func decode(_ data: Data) -> DecodedImage? {
+    decodeSlots.wait()
+    defer { decodeSlots.signal() }
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
       let image = CGImageSourceCreateThumbnailAtIndex(
         source, 0,
@@ -185,6 +230,15 @@ actor ImageCache {
     }
     return context.makeImage().map { DecodedImage(image: $0) }
   }
+  /// Disk eviction is amortised: enumerate only after 8 MiB of new covers, or five minutes
+  /// after the last pass (which catches a cache that started over the limit). LRU order is
+  /// still by modification date.
+  private nonisolated static let trimDebt = TrimDebt()
+
+  private nonisolated static func noteDiskWrite(bytes: Int, directory: URL, limit: Int) {
+    if trimDebt.noteWrite(bytes) { trimDisk(directory, limit: limit) }
+  }
+
   private nonisolated static func trimDisk(_ directory: URL, limit: Int) {
     let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
     guard

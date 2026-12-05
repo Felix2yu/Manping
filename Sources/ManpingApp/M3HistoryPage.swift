@@ -185,7 +185,9 @@ struct M3HistoryPage: View {
     let remove = Button("从历史记录中删除", role: .destructive) { history.requestRemove(record) }
       .disabled(history.busy || history.isLoading)
     if case .video(let video) = record.entry.destination {
-      VideoCard(video: video, action: { model.open(video) }, menuExtra: AnyView(remove))
+      // 历史接口不带投稿时间，右侧日期展示观看日期（view_at）。
+      VideoCard(video: video, action: { model.open(video) }, menuExtra: AnyView(remove),
+        dateText: record.item.viewedAt > 0 ? VideoCard.dateString(record.item.viewedAt) : nil)
         .equatable()
         .help(record.entry.subtitle)
     } else {

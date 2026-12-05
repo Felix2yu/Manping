@@ -33,9 +33,10 @@ import XCTest
     XCTAssertNotEqual(
       VideoCard(video: video, action: {}),
       VideoCard(video: Video(bvid: "BV1sample002", title: "视频"), action: {}))
+    // 右侧日期也是卡片身份的一部分：观看日期变化时不能复用旧卡片。
     XCTAssertNotEqual(
       VideoCard(video: video, action: {}),
-      VideoCard(video: video, action: {}, showPublishDate: true))
+      VideoCard(video: video, action: {}, dateText: "2025-10-09"))
   }
 
   func testDynamicVideoUsesDescriptionWhenTitleIsMissing() throws {

@@ -196,17 +196,23 @@ private struct WatchedCoverSurface<Content: View>: View {
 
   var body: some View {
     let watched = store.record(bvid)?.watched == true
-    let dimmed = watched && !hovered
-    content
-      .grayscale(dimmed ? 0.95 : 0)
-      .brightness(dimmed ? -0.18 : 0)
-      .overlay {
-        if dimmed {
-          RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-            .fill(.black.opacity(0.22))
+    // 未看封面占绝大多数。grayscale(0)/brightness(0)、空 overlay 与动画依赖仍是每张卡
+    // 都要重建的视图层：滚动时按帧进入 AttributeGraph。只在已看时建立这些效果层。
+    if !watched {
+      content
+    } else {
+      let dimmed = !hovered
+      content
+        .grayscale(dimmed ? 0.95 : 0)
+        .brightness(dimmed ? -0.18 : 0)
+        .overlay {
+          if dimmed {
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+              .fill(.black.opacity(0.22))
+          }
         }
-      }
-      .animation(Theme.hoverAnimation, value: dimmed)
+        .animation(Theme.hoverAnimation, value: dimmed)
+    }
   }
 }
 
@@ -217,8 +223,9 @@ struct VideoCard: View {
   var menuExtra: AnyView? = nil
   var filterRecommendation: ((RecommendationRuleKind) -> Void)?
   var hideRecommendation: (() -> Void)?
-  /// The UP 主 space shows when a submission was published; other feeds use relative time.
-  var showPublishDate = false
+  /// Overrides the trailing date (e.g. 历史记录 shows the watched date, which is the only time
+  /// its API carries). Nil falls back to the submission date when the feed provides one.
+  var dateText: String? = nil
   @Environment(\.colorScheme) private var scheme
   var body: some View {
     // Cover and title play; the UP 主 name opens their space, as on Bilibili.
@@ -233,7 +240,7 @@ struct VideoCard: View {
         }.contentShape(Rectangle())
       }.buttonStyle(CardPressStyle()).accessibilityLabel("播放 \(video.title)，\(video.author)")
         .demoAnchor("card.\(video.title)")
-      CardMetadataLine(author: video.author, authorID: video.authorID, rest: metadata, action: action)
+      CardMetadataLine(author: video.author, authorID: video.authorID, rest: metadata, date: dateText ?? publishDate, action: action)
     }.cardHover()
       .contextMenu {
         VideoContextMenu(video: video, extra: menuExtra,
@@ -241,20 +248,33 @@ struct VideoCard: View {
       }
   }
 
-  /// The subtitle stands in for the time when the feed gives one; the UP 主 space
-  /// prefers the actual publication date so submissions can be ordered by eye.
+  /// The subtitle stands in for the time when the feed gives one; a trailing submission date
+  /// (see `publishDate`) replaces the relative time so submissions can be ordered by eye.
   private var metadata: String {
     var parts: [String] = []
-    if showPublishDate, let publishedAt = video.publishedAt, publishedAt > 0 {
-      parts.append(Self.date.string(from: Date(timeIntervalSince1970: Double(publishedAt))))
-    } else if let subtitle = video.subtitle, !subtitle.isEmpty {
+    if let subtitle = video.subtitle, !subtitle.isEmpty {
       parts.append(subtitle)
-    } else if let publishedAt = video.publishedAt, publishedAt > 0 {
+    } else if dateText == nil, publishDate == nil, let publishedAt = video.publishedAt, publishedAt > 0 {
       parts.append(Self.relative.localizedString(for: Date(timeIntervalSince1970: Double(publishedAt)), relativeTo: .now))
     }
     return parts.joined(separator: " · ")
   }
+  /// 投稿日期，渲染在元数据行的最右侧（UP 主在左、日期在右）。
+  private var publishDate: String? {
+    guard let publishedAt = video.publishedAt, publishedAt > 0 else { return nil }
+    return Self.dateString(publishedAt)
+  }
+  /// yyyy-MM-dd，投稿日期与历史观看日期共用一种写法。同一时间戳在网格滚动与历史页里
+  /// 会反复格式化，按条目缓存让已出现过的日期不再走 DateFormatter。
+  static func dateString(_ epoch: Int64) -> String {
+    let key = NSNumber(value: epoch)
+    if let cached = dateCache.object(forKey: key) { return cached as String }
+    let text = date.string(from: Date(timeIntervalSince1970: Double(epoch))) as NSString
+    dateCache.setObject(text, forKey: key)
+    return text as String
+  }
 
+  private static let dateCache = NSCache<NSNumber, NSString>()
   private static let date: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "zh_CN")
@@ -275,7 +295,7 @@ struct VideoCard: View {
 /// is already on screen. Environment and observed stores still invalidate the parts they own.
 extension VideoCard: Equatable {
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.video == rhs.video && lhs.showPublishDate == rhs.showPublishDate
+    lhs.video == rhs.video && lhs.dateText == rhs.dateText
   }
 }
 
@@ -375,6 +395,8 @@ struct CardMetadataLine: View {
   let author: String
   let authorID: Int64?
   let rest: String
+  /// 投稿日期等右对齐的补充信息：UP 主在左、日期贴右，中间留白不挤压两侧文本。
+  var date: String? = nil
   let action: () -> Void
   @Environment(\.cardActions) private var actions
   @Environment(\.colorScheme) private var scheme
@@ -390,8 +412,12 @@ struct CardMetadataLine: View {
       }
       Button(action: action) {
         Text((author.isEmpty || rest.isEmpty ? "" : " · ") + rest).foregroundStyle(Theme.tertiaryText(scheme))
-          .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+          .frame(maxWidth: date == nil ? .infinity : nil, alignment: .leading).contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityHidden(true)
+      if let date {
+        Spacer(minLength: 8)
+        Text(date).foregroundStyle(Theme.tertiaryText(scheme))
+      }
     }.font(Theme.Font.caption.monospacedDigit()).lineLimit(1)
   }
 }
