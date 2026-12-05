@@ -28,7 +28,7 @@ swift run Manping
 
 libmpv 通过 `dlopen` 加载，开发默认 `/opt/homebrew/lib/libmpv.2.dylib`，可用 `MANPING_MPV_LIBRARY` 指定路径；正式包优先加载自己的 `Contents/Frameworks/libmpv.2.dylib`。系统通知需从 `.app` 包运行。自定义外部 mpv/libmpv/画质 profile 在重新打开播放器后生效。
 
-Debug app 复用 `dist/release/满屏.app` 的运行时（先用 `python3 scripts/bundle.py` 生成），不重新编译 renderer：
+Debug app 复用 `dist/release/满屏.app` 的运行时（先用 `python3 scripts/bundle.py` 生成），不重新编译 renderer。需要完整可安装的开发包时改用 `python3 scripts/install_local_app.py --build --debug --destination /path/to/Dev.app`：它与 Release 使用不同的 Swift 构建目录（`.build/dev-bundle-v2`）和缓存命名空间，并要求显式指定安装位置；性能验证仍应使用 `--build` 的 Release 包。
 
 ```sh
 python3 scripts/build_debug_app.py

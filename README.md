@@ -166,9 +166,10 @@ The interface is in Simplified Chinese. Requires macOS 27 on Apple silicon; down
 ## 安装
 
 1. 从 [Releases](https://github.com/Felix2yu/Manping/releases) 下载 `满屏.app` 的压缩包并解压，拖到「应用程序」文件夹；或者按下文从源码构建。
-2. 本机从源码覆盖安装时运行 `python3 scripts/install_local_app.py --build --replace --restart`。脚本会先完成 Release 编译、签名和暂存校验，再退出旧应用、保留备份并替换启动；编译失败不会中断当前应用。安装已有产物时可省略 `--build`，但仍需先退出满屏，或显式加 `--restart`。
-3. 发布包按固定证书顺序签名，没有经过 Apple 公证；未配置证书时会回退到临时签名。第一次打开时 macOS 可能提示无法验证开发者，请在 系统设置 › 隐私与安全性 中点「仍要打开」。
-4. 用哔哩哔哩手机 App 扫码登录。登录凭据、代理密码和 AI 密钥都加密保存在本机；新应用使用独立身份和数据目录，不读取原应用的设置或凭据。
+2. 本机从源码覆盖安装时运行 `python3 scripts/install_local_app.py --build --replace --restart`。脚本会先完成 Release 编译、签名和暂存校验，再退出旧应用、保留备份并替换启动；编译失败不会中断当前应用。已验证的 bundle 会按源码、依赖锁、mpv/ffmpeg、工具链和签名身份的指纹缓存到 `.build/verified-bundles`，输入不变时重复安装直接复用；需要强制重编时加 `--no-bundle-cache`。安装已有产物时可省略 `--build`，但仍需先退出满屏，或显式加 `--restart`。
+3. 开发构建用 `python3 scripts/install_local_app.py --build --debug --destination /path/to/Dev.app`。它使用独立的 `.build/dev-bundle-v2` 构建目录和缓存命名空间，且必须指定 `--destination`，不会覆盖正式安装路径。开发构建的性能不代表发布包。
+4. 发布包按固定证书顺序签名，没有经过 Apple 公证；未配置证书时会回退到临时签名。第一次打开时 macOS 可能提示无法验证开发者，请在 系统设置 › 隐私与安全性 中点「仍要打开」。
+5. 用哔哩哔哩手机 App 扫码登录。登录凭据、代理密码和 AI 密钥都加密保存在本机；新应用使用独立身份和数据目录，不读取原应用的设置或凭据。
 
 ## 隐私
 

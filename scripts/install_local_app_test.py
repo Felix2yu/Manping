@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that local installation never interrupts the old app before the new build is ready."""
+"""Verify build/install order, bundle reuse and Release/development isolation."""
 import pathlib
 import subprocess
 import sys
@@ -11,31 +11,37 @@ import install_local_app as installer
 
 
 class InstallOrderTests(unittest.TestCase):
+    def setUp(self):
+        self.patches = [
+            mock.patch.object(installer, "bundle_fingerprint", return_value="key"),
+            mock.patch.object(installer, "cached_bundle", return_value=None),
+            mock.patch.object(installer, "verify_app"),
+            mock.patch.object(installer, "publish_bundle",
+                              side_effect=lambda source, key, config: source),
+        ]
+        for patch in self.patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def test_build_finishes_before_install_starts(self):
         events = []
-
-        def build(*arguments):
-            events.append("build")
 
         def install(*arguments, **keywords):
             events.append("install")
             self.assertTrue(arguments[-1])
 
         with mock.patch.object(sys, "argv", ["install_local_app.py", "--build", "--replace", "--restart"]), \
-             mock.patch.object(installer.subprocess, "check_call", side_effect=build), \
+             mock.patch.object(installer.subprocess, "check_call",
+                               side_effect=lambda *_: events.append("build")), \
              mock.patch.object(installer, "install", side_effect=install):
             self.assertEqual(installer.main(), 0)
         self.assertEqual(events, ["build", "install"])
 
     def test_explicit_ffmpeg_is_forwarded_to_bundler(self):
         commands = []
-
-        def build(command):
-            commands.append(command)
-
         ffmpeg = "/opt/homebrew/Cellar/ffmpeg/9.1/bin/ffmpeg"
         with mock.patch.object(sys, "argv", ["install_local_app.py", "--build", "--ffmpeg", ffmpeg]), \
-             mock.patch.object(installer.subprocess, "check_call", side_effect=build), \
+             mock.patch.object(installer.subprocess, "check_call", side_effect=commands.append), \
              mock.patch.object(installer, "install"):
             self.assertEqual(installer.main(), 0)
         self.assertEqual(commands[0][-2:], ["--ffmpeg", ffmpeg])
@@ -54,6 +60,64 @@ class InstallOrderTests(unittest.TestCase):
                                side_effect=subprocess.CalledProcessError(1, "bundle.py")), \
              mock.patch.object(installer, "install") as install:
             self.assertEqual(installer.main(), 1)
+        install.assert_not_called()
+
+    def test_cached_bundle_skips_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cached = pathlib.Path(directory) / installer.APP_NAME
+            cached.mkdir()
+            with mock.patch.object(sys, "argv", ["install_local_app.py", "--build"]), \
+                 mock.patch.object(installer, "cached_bundle", return_value=cached), \
+                 mock.patch.object(installer, "build_bundle") as build, \
+                 mock.patch.object(installer, "publish_bundle") as publish, \
+                 mock.patch.object(installer, "install") as install:
+                self.assertEqual(installer.main(), 0)
+            build.assert_not_called()
+            publish.assert_not_called()
+            self.assertEqual(install.call_args.args[0], cached)
+
+    def test_cache_miss_builds_publishes_and_installs(self):
+        with mock.patch.object(sys, "argv", ["install_local_app.py", "--build"]), \
+             mock.patch.object(installer, "build_bundle") as build, \
+             mock.patch.object(installer, "publish_bundle",
+                               side_effect=lambda source, key, config: source / "cached") as publish, \
+             mock.patch.object(installer, "install") as install:
+            self.assertEqual(installer.main(), 0)
+        build.assert_called_once()
+        self.assertEqual(build.call_args.kwargs["config"], "release")
+        publish.assert_called_once()
+        self.assertEqual(publish.call_args.args[1:], ("key", "release"))
+        self.assertEqual(install.call_args.args[0].name, "cached")
+
+    def test_no_bundle_cache_skips_fingerprint_and_publish(self):
+        with mock.patch.object(sys, "argv", ["install_local_app.py", "--build", "--no-bundle-cache"]), \
+             mock.patch.object(installer, "bundle_fingerprint") as fingerprint, \
+             mock.patch.object(installer, "build_bundle") as build, \
+             mock.patch.object(installer, "publish_bundle") as publish, \
+             mock.patch.object(installer, "install"):
+            self.assertEqual(installer.main(), 0)
+        fingerprint.assert_not_called()
+        build.assert_called_once()
+        publish.assert_not_called()
+
+    def test_debug_build_uses_separate_scratch_and_explicit_destination(self):
+        destination = "/tmp/manping-dev/满屏.app"
+        with mock.patch.object(sys, "argv", ["install_local_app.py", "--build", "--debug",
+                                             "--destination", destination]), \
+             mock.patch.object(installer, "build_bundle") as build, \
+             mock.patch.object(installer, "publish_bundle",
+                               side_effect=lambda source, key, config: source / "cached"), \
+             mock.patch.object(installer, "install") as install:
+            self.assertEqual(installer.main(), 0)
+        self.assertEqual(build.call_args.kwargs["config"], "debug")
+        self.assertEqual(str(install.call_args.args[1]), destination)
+
+    def test_debug_build_rejects_the_release_destination(self):
+        with mock.patch.object(sys, "argv", ["install_local_app.py", "--build", "--debug"]), \
+             mock.patch.object(installer, "build_bundle") as build, \
+             mock.patch.object(installer, "install") as install:
+            self.assertEqual(installer.main(), 1)
+        build.assert_not_called()
         install.assert_not_called()
 
     def test_staged_app_is_verified_before_old_process_is_quit(self):
@@ -126,6 +190,36 @@ class InstallOrderTests(unittest.TestCase):
                     installer.install(source, destination, replace=True, dry_run=False,
                                       skip_register=True, restart=False)
             quit_app.assert_not_called()
+
+
+class BundleFingerprintTests(unittest.TestCase):
+    def test_source_changes_and_configs_produce_distinct_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "Sources").mkdir()
+            (root / "Sources" / "Main.swift").write_text("print(1)\n")
+            with mock.patch.object(installer, "toolchain_version", return_value="swift-test"):
+                release = installer.bundle_fingerprint(root, config="release")
+                debug = installer.bundle_fingerprint(root, config="debug")
+                (root / "Sources" / "Main.swift").write_text("print(2)\n")
+                changed = installer.bundle_fingerprint(root, config="release")
+        self.assertNotEqual(release, debug)
+        self.assertNotEqual(release, changed)
+
+    def test_stale_cache_record_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            directory = installer.CACHE_ROOT / "release" / "stale-test"
+            try:
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / installer.APP_NAME).mkdir(exist_ok=True)
+                (directory / "Cache.json").write_text('{"key": "other", "config": "release"}')
+                with mock.patch.object(installer, "verify_app"):
+                    self.assertIsNone(installer.cached_bundle("stale-test", "release"))
+            finally:
+                import shutil
+                shutil.rmtree(directory, ignore_errors=True)
+            self.assertTrue(root.is_dir())
 
 
 if __name__ == "__main__":
