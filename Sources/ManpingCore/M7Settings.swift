@@ -261,7 +261,7 @@ public enum MacSettingsCatalog {
     .init(.danmakuFrameRate, .danmaku, "外观", "弹幕帧率", "「60 帧」更省电。省电时的上限见 设置 › 播放 › 省电。", options([(DanmakuFrameRate.display, "跟随屏幕"), (DanmakuFrameRate.sixty, "60 帧")]), .text(DanmakuFrameRate.display)),
     .init(.danmakuEnabled, .danmaku, "显示与屏蔽", "打开视频时显示弹幕", "播放时随时可以用 ⇧⌘D 切换。", .toggle, .bool(true)),
     .init(.liveDanmakuAggregation, .danmaku, "显示与屏蔽", "合并重复弹幕", "把统计窗口内相同的普通滚动弹幕合并为「干杯 ×11」；聊天栏仍保留原文。", .toggle, .bool(true)),
-    .init(.liveDanmakuAggregationWindow, .danmaku, "显示与屏蔽", "重复弹幕统计窗口", "合并弹幕按媒体时间分段计数，窗口结束后重新计数；暂停时不会因等待而过期。", .number(0.5...5, step: 0.5), .number(1)),
+    .init(.liveDanmakuAggregationWindow, .danmaku, "显示与屏蔽", "重复弹幕统计窗口", "0.5–60 秒；合并弹幕按媒体时间分段计数，窗口结束后重新计数，暂停时不会因等待而过期。", .number(0.5...60, step: 0.5), .number(1)),
     // 直播
     .init(.livePureMode, .live, "纯享", "纯享模式", "一键关闭下面所有特效和横幅，只看直播画面和弹幕。聊天栏照常显示文字。", .toggle, .bool(false)),
     .init(.liveGiftEffects, .live, "画面特效", "礼物特效", "画面左下角滑入的送礼提示与连击数。", .toggle, .bool(true)),

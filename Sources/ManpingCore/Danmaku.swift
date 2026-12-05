@@ -46,7 +46,7 @@ public struct DanmakuBatchAggregator: Sendable {
     public static let maximumCountKey = "Manping.liveDanmakuAggregationMaxCount"
     public static let defaultWindow: TimeInterval = 1
     public static let minimumWindow: TimeInterval = 0.5
-    public static let maximumWindow: TimeInterval = 5
+    public static let maximumWindow: TimeInterval = 60
     public static let defaultMaximumGroups = 256
     public static let defaultMaximumCount = 100
     public static let maximumAllowedGroups = 256
@@ -174,6 +174,69 @@ public struct DanmakuBatchAggregator: Sendable {
       displayText: $0.comment.displayText) }
   }
 
+  /// Aggregates a complete, time-stamped VOD danmaku track for presentation only (the archived
+  /// XML path never passes through the live `ingest`/`flush` pair). Each group covers
+  /// `[first.time, first.time + window)` on the video timeline; a merged line keeps the original
+  /// time of its first comment so it still enters on schedule. Source text is untouched, so
+  /// filters, density and AI material keep seeing every original line. Modes other than 1 pass
+  /// through, as do empty lines. The result is sorted by time.
+  public static func aggregate(
+    _ comments: [DanmakuComment], configuration: Configuration = Configuration()
+  ) -> [DanmakuComment] {
+    guard configuration.enabled else { return comments }
+    var groups: [Key: Group] = [:]
+    var order: [Key] = []
+    var result: [DanmakuComment] = []
+    result.reserveCapacity(comments.count)
+    var sequence: UInt64 = 0
+
+    func seal(_ key: Key) {
+      guard let group = groups.removeValue(forKey: key) else { return }
+      order.removeAll { $0 == key }
+      let displayText = group.count > 1 ? group.comment.text + " ×\(group.count)" : nil
+      result.append(DanmakuComment(time: group.comment.time, mode: group.comment.mode,
+        color: group.comment.color, text: group.comment.text, weight: group.comment.weight,
+        userHash: group.comment.userHash, displayText: displayText))
+    }
+    func expire(at time: Double) {
+      let elapsed = order.filter { groups[$0].map { time >= $0.startedAt + configuration.window } ?? false }
+      for key in elapsed { seal(key) }
+    }
+
+    for comment in comments.sorted(by: { $0.time < $1.time }) {
+      guard comment.time.isFinite, comment.time >= 0 else {
+        result.append(comment)
+        continue
+      }
+      expire(at: comment.time)
+      guard comment.mode == 1, !comment.text.isEmpty else {
+        result.append(comment)
+        continue
+      }
+      let key = Key(text: comment.text, color: comment.color, mode: comment.mode)
+      if var group = groups[key] {
+        if group.count < configuration.maximumCount {
+          group.count += 1
+          groups[key] = group
+          if group.count == configuration.maximumCount { seal(key) }
+        } else {
+          // The ingest that reached the cap already sealed this group.
+          result.append(comment)
+        }
+      } else {
+        if order.count >= configuration.maximumGroups, let oldest = order.first { seal(oldest) }
+        sequence &+= 1
+        groups[key] = Group(key: key, comment: comment, startedAt: comment.time,
+          sequence: sequence, count: 1)
+        order.append(key)
+      }
+    }
+    // Close every remaining window at the end of the track; a merged line keeps its own first
+    // comment's time rather than being pushed to the end of the video.
+    for key in order { seal(key) }
+    return result.sorted { $0.time < $1.time }
+  }
+
   /// Forgets pending groups and the media-clock checkpoint on reload/reconnect.
   public mutating func reset() {
     groups.removeAll(keepingCapacity: true)
@@ -222,10 +285,16 @@ public struct DanmakuBatchAggregator: Sendable {
 
   private static func isEmpty(_ value: LiveJSON) -> Bool {
     switch value {
-    case .null: true
-    case .object(let values): values.isEmpty
-    case .array(let values): values.isEmpty
-    default: false
+    case .null: return true
+    case .object(let values): return values.isEmpty
+    case .array(let values): return values.isEmpty
+    case .string(let text):
+      // Live messages often carry room emotes/emotes as the literal JSON string "{}" or "[]".
+      // value() decodes that as .string, not an empty object, so treat it as empty or every
+      // ordinary comment would be mistaken for an emote and pass through unmerged.
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      return trimmed == "{}" || trimmed == "[]"
+    default: return false
     }
   }
 }

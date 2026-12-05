@@ -231,11 +231,75 @@ final class DanmakuBatchAggregatorTests: XCTestCase {
     XCTAssertEqual(aggregator.flush(at: 32).map(\.displayText), ["同款 ×4"])
   }
 
+  func testVodTrackMergesRepeatedVotesWithinWindowAndKeepsFirstTimestamp() throws {
+    let xml = "<i>" + (0..<11).map { index in
+      "<d p=\"\(10 + Double(index) * 0.02),1,25,16777215,0,0,user\(index),\(index),0\">全员都要</d>"
+    }.joined() + "</i>"
+    let parsed = try DanmakuParser.parse(Data(xml.utf8))
+    let merged = DanmakuBatchAggregator.aggregate(parsed, configuration: .init(window: 5))
+
+    XCTAssertEqual(merged.count, 1)
+    XCTAssertEqual(merged.first?.text, "全员都要", "original text stays for filter/density/AI")
+    XCTAssertEqual(merged.first?.displayText, "全员都要 ×11")
+    XCTAssertEqual(merged.first?.time, 10, "merged line keeps its first comment's video time")
+  }
+
+  func testVodTrackCountsEachWindowSeparatelyAndPassesFixedModesThrough() {
+    let comments = (0..<3).flatMap { second -> [DanmakuComment] in
+      (0..<4).map { DanmakuComment(time: Double(second) * 2 + Double($0) * 0.05, text: "投票") }
+    } + [DanmakuComment(time: 4.5, mode: 5, text: "顶部"),
+         DanmakuComment(time: 4.6, mode: 4, text: "底部")]
+    let merged = DanmakuBatchAggregator.aggregate(comments, configuration: .init(window: 1))
+    XCTAssertEqual(merged.filter { $0.text == "投票" }.map(\.displayText),
+      ["投票 ×4", "投票 ×4", "投票 ×4"])
+    XCTAssertTrue(merged.contains { $0.text == "顶部" && $0.displayText == nil })
+    XCTAssertTrue(merged.contains { $0.text == "底部" && $0.displayText == nil })
+    XCTAssertEqual(merged.last?.time, 4.6)
+  }
+
+  func testVodAggregationDisabledKeepsEveryOriginalLine() {
+    let comments = (0..<11).map { DanmakuComment(time: Double($0) * 0.1, text: "全员都要") }
+    let merged = DanmakuBatchAggregator.aggregate(comments, configuration: .init(enabled: false))
+    XCTAssertEqual(merged.count, 11)
+    XCTAssertTrue(merged.allSatisfy { $0.displayText == nil })
+  }
+
+  func testVodWindowBeyondFiveSecondsMergesAcrossFiftySeconds() {
+    let comments = (0..<11).map { DanmakuComment(time: 10 + Double($0) * 5, text: "投票") }
+    let wide = DanmakuBatchAggregator.aggregate(comments, configuration: .init(window: 60))
+    XCTAssertEqual(wide.map(\.displayText), ["投票 ×11"])
+    XCTAssertEqual(wide.first?.time, 10)
+
+    let narrow = DanmakuBatchAggregator.aggregate(comments, configuration: .init(window: 5))
+    XCTAssertEqual(narrow.count, 11, "a five-second window must not merge five-second-apart lines")
+    XCTAssertTrue(narrow.allSatisfy { $0.displayText == nil })
+  }
+
+  func testRealLiveDanmakuWithEmptyJsonStringFieldsStillMerges() throws {
+    // Real B站 DANMU_MSG carries meta[13] as the string "{}" and extra.emoticon_unique as "".
+    // value("{}") decodes to .string("{}"), which must not be mistaken for a room emote.
+    let extra: [String: Any] = ["mode": 0, "dm_type": 0, "content": "担心", "emoticon_unique": ""]
+    var meta: [Any] = Array(repeating: 0, count: 15)
+    meta[1] = 1
+    meta[13] = "{}"
+    meta.append(["extra": String(decoding: try JSONSerialization.data(withJSONObject: extra), as: UTF8.self)])
+    let info: [Any] = [meta, "担心", [42, "观众"]]
+    let events = LiveChatPacket.event(["cmd": "DANMU_MSG", "info": info])
+    guard case .danmaku(let message) = try XCTUnwrap(events.first) else { return XCTFail() }
+
+    var aggregator = DanmakuBatchAggregator()
+    for _ in 0..<11 { XCTAssertTrue(aggregator.ingest(message, at: 10)) }
+    XCTAssertEqual(aggregator.flush(at: 11).map(\.displayText), ["担心 ×11"])
+  }
+
   func testWindowPreferenceLoadsBoundsAndRejectsInvalidValues() {
     let defaults = MemoryPreferences()
     XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window, 1)
     defaults.set(2.5, forKey: DanmakuBatchAggregator.Configuration.windowKey)
     XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window, 2.5)
+    defaults.set(30.0, forKey: DanmakuBatchAggregator.Configuration.windowKey)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window, 30,
+      "a manually entered window above five seconds must survive preference loading")
     defaults.set(100.0, forKey: DanmakuBatchAggregator.Configuration.windowKey)
     XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).window,
       DanmakuBatchAggregator.Configuration.maximumWindow)

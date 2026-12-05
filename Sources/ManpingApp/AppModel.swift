@@ -2081,7 +2081,9 @@ import WebKit
           do {
             let comments = try await service.comments(cid: cid, expectedIdentity: expected)
             try await checkCurrentLoad(loadGeneration, expected: expected)
-            player.timeline = DanmakuTimeline(comments: comments)
+            let displayed = DanmakuBatchAggregator.aggregate(
+              comments, configuration: .load(from: PerformanceEnvironment.defaults))
+            player.timeline = DanmakuTimeline(comments: displayed)
           } catch is CancellationError { return } catch {
             if (try? await checkCurrentLoad(loadGeneration, expected: expected)) != nil {
               player.status = "没能加载弹幕：\(error.localizedDescription)"
@@ -2237,7 +2239,9 @@ import WebKit
         playbackDidLoad(identity: reportIdentity)
         let lines = try await service.comments(cid: part.cid, expectedIdentity: expected)
         try await checkCurrentLoad(loadGeneration, expected: expected)
-        player.timeline = DanmakuTimeline(comments: lines)
+        let displayed = DanmakuBatchAggregator.aggregate(
+          lines, configuration: .load(from: PerformanceEnvironment.defaults))
+        player.timeline = DanmakuTimeline(comments: displayed)
       } catch is CancellationError {} catch {
         if (try? await checkCurrentLoad(loadGeneration, expected: expected)) != nil {
           self.error = error.localizedDescription

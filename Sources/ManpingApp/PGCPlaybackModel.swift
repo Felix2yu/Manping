@@ -197,7 +197,9 @@ import VideoToolbox
       do {
         let comments = try await service.comments(cid: cid, expectedIdentity: expected)
         try await check(revision, expected: expected)
-        player.timeline = DanmakuTimeline(comments: comments)
+        let displayed = DanmakuBatchAggregator.aggregate(
+          comments, configuration: .load(from: PerformanceEnvironment.defaults))
+        player.timeline = DanmakuTimeline(comments: displayed)
       } catch is CancellationError { throw CancellationError() } catch {
         try await check(revision, expected: expected)
         player.status = "没能加载弹幕：\(error.localizedDescription)"
