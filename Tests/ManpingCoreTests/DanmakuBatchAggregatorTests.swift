@@ -104,15 +104,16 @@ final class DanmakuBatchAggregatorTests: XCTestCase {
     XCTAssertTrue(output.allSatisfy { $0.text == "干杯" && $0.displayText == nil })
   }
 
-  func testGroupLimitPassesNewKeysThroughAndCountLimitSealsWithoutDropping() {
+  func testGroupLimitSealsOldestAndStillMergesLateDuplicates() {
     var limitedGroups = DanmakuBatchAggregator(configuration: .init(maximumGroups: 2))
     limitedGroups.ingest(DanmakuComment(time: 0, text: "A"), at: 0)
     limitedGroups.ingest(DanmakuComment(time: 0, text: "A"), at: 0)
     limitedGroups.ingest(DanmakuComment(time: 0, text: "B"), at: 0)
     limitedGroups.ingest(DanmakuComment(time: 0, text: "C"), at: 0)
+    limitedGroups.ingest(DanmakuComment(time: 0, text: "C"), at: 0)
     XCTAssertEqual(limitedGroups.pendingCount, 2)
     let output = limitedGroups.flush(at: 1)
-    XCTAssertEqual(output.map(\.displayText), ["A ×2", nil, nil])
+    XCTAssertEqual(output.map(\.displayText), ["A ×2", nil, "C ×2"])
     XCTAssertEqual(output.map(\.text), ["A", "B", "C"])
 
     var limitedCount = DanmakuBatchAggregator(configuration: .init(maximumCount: 3))
@@ -120,6 +121,20 @@ final class DanmakuBatchAggregatorTests: XCTestCase {
     XCTAssertEqual(limitedCount.flush(at: 2.1).map(\.displayText), ["投票 ×3", "投票 ×3"])
     XCTAssertEqual(limitedCount.pendingCount, 1)
     XCTAssertEqual(limitedCount.flush(at: 3.1).map(\.displayText), [nil])
+  }
+
+  func testBusyRoomDoesNotLeakRepeatedSpamAfterTheGroupLimit() {
+    var aggregator = DanmakuBatchAggregator(
+      configuration: .init(window: 5, maximumGroups: 64))
+    for index in 0..<64 {
+      aggregator.ingest(DanmakuComment(time: 10, text: "其他\(index)"), at: 10)
+    }
+    for _ in 0..<11 {
+      aggregator.ingest(DanmakuComment(time: 10.1, text: "吃麻辣烫"), at: 10.1)
+    }
+    XCTAssertEqual(aggregator.pendingCount, 64)
+    let output = aggregator.flush(at: 15.1)
+    XCTAssertEqual(output.filter { $0.text == "吃麻辣烫" }.map(\.displayText), ["吃麻辣烫 ×11"])
   }
 
   func testConfigurationDefaultsAndStoredLimitsAreBounded() {

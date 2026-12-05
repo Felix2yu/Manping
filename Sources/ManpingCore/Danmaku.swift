@@ -33,10 +33,11 @@ public struct DanmakuComment: Equatable, Sendable {
 /// A group covers the half-open interval `[first media time, first + window)`; `window` is a
 /// live-only preference, so each segment is counted on its own and a long stream never becomes one
 /// whole-video total. Its key is the exact text, color and mode; sender identity is deliberately
-/// absent. Non-scrolling, rich and unknown comments pass through. At the group limit a new key
-/// passes through unchanged; at the count limit a group is sealed and later comments start another
-/// group, so neither limit silently discards a line. Published comments are values and are never
-/// rewritten by a later ingest.
+/// absent. Non-scrolling, rich and unknown comments pass through. At the group limit the oldest
+/// group is sealed to free a slot, so a late duplicate still joins a group instead of leaking as
+/// separate lines; at the count limit a group is sealed and later comments start another group.
+/// Neither limit silently discards a line. Published comments are values and are never rewritten
+/// by a later ingest.
 public struct DanmakuBatchAggregator: Sendable {
   public struct Configuration: Sendable, Equatable {
     public static let enabledKey = "Manping.liveDanmakuAggregation"
@@ -46,7 +47,7 @@ public struct DanmakuBatchAggregator: Sendable {
     public static let defaultWindow: TimeInterval = 1
     public static let minimumWindow: TimeInterval = 0.5
     public static let maximumWindow: TimeInterval = 5
-    public static let defaultMaximumGroups = 64
+    public static let defaultMaximumGroups = 256
     public static let defaultMaximumCount = 100
     public static let maximumAllowedGroups = 256
     public static let maximumAllowedCount = 1_000
@@ -139,8 +140,13 @@ public struct DanmakuBatchAggregator: Sendable {
       groups[key] = Group(key: key, comment: comment, startedAt: mediaTime, sequence: sequence, count: 1)
       order.append(key)
     } else {
-      // Keep the active group dictionary bounded without dropping the new overlay line.
-      appendDirect(comment, at: mediaTime)
+      // A busy room can fill every slot with distinct text. Sealing the oldest group keeps the
+      // dictionary bounded and, crucially, lets this new key join a group: passing it through here
+      // would make every later duplicate leak as its own line for as long as the slots stay full.
+      if let oldest = order.first { seal(oldest) }
+      let sequence = advanceSequence()
+      groups[key] = Group(key: key, comment: comment, startedAt: mediaTime, sequence: sequence, count: 1)
+      order.append(key)
     }
     return true
   }
