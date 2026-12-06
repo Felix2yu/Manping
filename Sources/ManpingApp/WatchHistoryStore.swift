@@ -212,7 +212,9 @@ private enum HistoryError: LocalizedError {
       var cursor: Int64 = 0
       var merged: [String: WatchRecord] = [:]
       var pages = 0
-      while pages < 200 {
+      // 归档按观看会话存行，同一 bvid 可有多行；实测 3.5 万行约需 356 页，
+      // 上限留足余量并靠 next=0 自然终止，不能截在 200 页而漏掉最旧的早期记录。
+      while pages < 1000 {
         guard !Task.isCancelled, generation == self.storageGeneration else { return }
         do {
           let page = try await service.history(cursor: cursor, limit: 100)
