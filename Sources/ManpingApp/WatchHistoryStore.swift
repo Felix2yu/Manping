@@ -138,7 +138,7 @@ private enum HistoryError: LocalizedError {
     reportTask?.cancel(); reportTask = nil
     retryTask?.cancel(); retryTask = nil
     officialTask?.cancel(); officialTask = nil
-    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false; syncSince = 0; batchReportUnavailable = false
+    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false; syncSince = 0
     pending.removeAll(); requested.removeAll(); outbox.removeAll(); records.removeAll(); sessions.removeAll(); seenSessions.removeAll(); testStatus = nil
     failureCount = 0; blockedUntil = nil
     persistOutbox()
@@ -153,7 +153,7 @@ private enum HistoryError: LocalizedError {
     reportTask?.cancel(); reportTask = nil
     retryTask?.cancel(); retryTask = nil
     officialTask?.cancel(); officialTask = nil
-    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false; syncSince = 0; batchReportUnavailable = false
+    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false; syncSince = 0
     pending.removeAll(); requested.removeAll(); records.removeAll(); sessions.removeAll(); seenSessions.removeAll()
     failureCount = 0; blockedUntil = nil
     refreshOfficial(force: true)
@@ -210,11 +210,9 @@ private enum HistoryError: LocalizedError {
   /// Fetches the server's aggregate watch state in one request. The old approach
   /// paged through the entire archive (356 requests in a 35k-row library) just to
   /// reconstruct the same map locally; `/watch-progress/sync` returns one entry
-  /// per bvid with only the four fields a cover needs.
-  /// `service` is only used when the server is too old to have /watch-progress/sync:
-  /// in that case the legacy path pages through the archive once and merges the
-  /// same four fields locally. New servers answer in a single request.
-  func syncArchiveIfNeeded(_ service: ClientHistoryService? = nil) {
+  /// per bvid with only the four fields a cover needs. The bili-history backend
+  /// now always provides this endpoint, so there is no legacy paging path.
+  func syncArchiveIfNeeded() {
     guard canConnect, !archiveSynced, archiveSyncTask == nil else { return }
     archiveSynced = true
     let generation = storageGeneration
@@ -224,20 +222,7 @@ private enum HistoryError: LocalizedError {
       let records: [WatchRecord]
       var newest = since
       do {
-        let page: SyncResponse.SyncData
-        do {
-          page = try await self.sendSync(since: since)
-        } catch HistoryError.http(404) {
-          // Older bili-history has no aggregate endpoint: fall back to one
-          // archive pass. This is slower but keeps old deployments working.
-          guard let service else { return }
-          let legacy = await self.legacySync(service)
-          records = legacy.records
-          newest = max(newest, legacy.newest)
-          self.applySync(records: records, newest: newest, generation: generation)
-          self.archiveSyncTask = nil
-          return
-        }
+        let page = try await self.sendSync(since: since)
         records = page.records
         if let serverAt = page.serverAt, serverAt > newest { newest = serverAt }
       } catch {
@@ -262,33 +247,6 @@ private enum HistoryError: LocalizedError {
     self.syncSince = latest
     if updated != self.records { self.records = updated }
     self.persist()
-  }
-
-  /// Legacy fallback for servers predating /watch-progress/sync. Pages through
-  /// the archive once (dedupe keeps one row per bvid) and keeps the newest state.
-  private func legacySync(_ service: ClientHistoryService) async -> (records: [WatchRecord], newest: Int64) {
-    var cursor: Int64 = 0
-    var bvid: String? = nil
-    var merged: [String: WatchRecord] = [:]
-    var pages = 0
-    var newest: Int64 = 0
-    while pages < 1000 {
-      guard !Task.isCancelled else { break }
-      do {
-        let page = try await service.history(cursor: cursor, cursorBvid: bvid, dedupe: true, limit: 100)
-        for item in page.records where !item.bvid.isEmpty {
-          let record = WatchRecord(bvid: item.bvid, watched: true, progress: item.progress,
-            duration: item.duration, finished: item.finished, viewAt: item.viewAt)
-          merged[item.bvid] = WatchHistoryMerge.choose(merged[item.bvid], record)
-          if item.viewAt > newest { newest = item.viewAt }
-        }
-        guard page.next != 0, page.next != cursor else { break }
-        cursor = page.next
-        bvid = page.nextBvid
-        pages += 1
-      } catch { break }
-    }
-    return (Array(merged.values), newest)
   }
 
   /// Re-runs the aggregate sync with the current `since` baseline, e.g. after a
@@ -593,10 +551,6 @@ private enum HistoryError: LocalizedError {
     noteFailure()
   }
 
-  /// True once a server answers 404 to /report-batch: keep using the single
-  /// report endpoint instead of retrying an unsupported route every heartbeat.
-  private var batchReportUnavailable = false
-
   private func flushOutbox() {
     guard canConnect, reportTask == nil, !outbox.isEmpty, !isBlocked else { return }
     let generation = storageGeneration
@@ -604,26 +558,18 @@ private enum HistoryError: LocalizedError {
       guard let self else { return }
       while generation == self.storageGeneration, !self.outbox.isEmpty {
         guard !self.isBlocked else { break }
-        let batch = Array(self.outbox.prefix(self.batchReportUnavailable ? 1 : 100))
+        let batch = Array(self.outbox.prefix(100))
         do {
-          if self.batchReportUnavailable {
-            guard let entry = batch.first else { break }
-            _ = try await self.send(path: "report", body: entry.value)
-          } else {
-            // One request for up to 100 heartbeats instead of one per video.
-            let data = try await self.send(path: "report-batch", body: ["items": batch.map(\.value)])
-            let response = try? JSONDecoder().decode(BatchReportResponse.self, from: data)
-            guard response?.status == "success" else { self.noteFailure(); break }
-          }
+          // One request for up to 100 heartbeats instead of one per video.
+          let data = try await self.send(path: "report-batch", body: ["items": batch.map(\.value)])
+          let response = try? JSONDecoder().decode(BatchReportResponse.self, from: data)
+          guard response?.status == "success" else { self.noteFailure(); break }
           guard generation == self.storageGeneration else { break }
           for entry in batch where self.outbox[entry.key] == entry.value {
             self.outbox.removeValue(forKey: entry.key)
           }
           self.persistOutbox()
           self.noteSuccess()
-        } catch HistoryError.http(404) where !self.batchReportUnavailable {
-          // Old bili-history has no batch endpoint; fall back to single reports.
-          self.batchReportUnavailable = true
         } catch {
           guard generation == self.storageGeneration else { break }
           self.noteFailure()

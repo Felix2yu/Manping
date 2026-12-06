@@ -319,46 +319,39 @@ private actor HistoryTestTransport: AuthTransport {
     XCTAssertEqual(payload["since"] as? Int64, 500, "第二次同步必须带上上次 server_at")
   }
 
-  /// 服务端还没有 /sync 时，客户端必须回退到归档分页，早期已读不能因此丢失。
-  func testArchiveSyncFallsBackToPagingOnOldServer() async throws {
-    let cacheURL = temporaryURL("archive-fallback-cache")
-    let outboxURL = temporaryURL("archive-fallback-outbox")
-    defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
-    let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: { request in
-      self.response(request, status: 404, body: "{}")
-    })
-    store.configure(enabled: true, baseURL: "https://fixture.invalid")
-    var pages = 0
-    let service = ClientHistoryService(baseURL: "https://fixture.invalid", token: "", transport: { request in
-      pages += 1
-      let body = pages == 1
-        ? #"{"status":"success","data":{"records":[{"bvid":"BVold","title":"Old","cover":"","author":"","author_mid":0,"duration":100,"progress":100,"view_at":100,"finished":true}],"next":200,"supports_filtering":true}}"#
-        : #"{"status":"success","data":{"records":[],"next":0,"supports_filtering":true}}"#
-      return self.response(request, body: body)
-    })
-    store.syncArchiveIfNeeded(service)
-    try await wait { store.record("BVold") != nil }
-    XCTAssertEqual(store.record("BVold")?.finished, true)
-    XCTAssertEqual(pages, 2, "旧服务端必须回退分页并读到 next=0")
-  }
-
-  /// 服务端还没有 /report-batch 时，outbox 仍要逐条上报，不能卡住心跳。
-  func testReportBatchFallsBackToSingleReport() async throws {
-    let cacheURL = temporaryURL("batch-fallback-cache")
-    let outboxURL = temporaryURL("batch-fallback-outbox")
+  /// 后端已闭环，聚合同步失败时只做重试，不再回退到归档分页（那是给旧服务端的兼容路径）。
+  func testArchiveSyncDoesNotFallBackToPaging() async throws {
+    let cacheURL = temporaryURL("archive-nofallback-cache")
+    let outboxURL = temporaryURL("archive-nofallback-outbox")
     defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
     var paths: [String] = []
     let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: { request in
-      let path = request.url!.path
-      paths.append(path)
-      if path.hasSuffix("/report-batch") { return self.response(request, status: 404, body: "{}") }
+      paths.append(request.url!.path)
+      return self.response(request, status: 404, body: "{}")
+    })
+    store.configure(enabled: true, baseURL: "https://fixture.invalid")
+    store.syncArchiveIfNeeded()
+    try await wait { !paths.isEmpty }
+    try await Task.sleep(for: .milliseconds(200))
+    XCTAssertEqual(paths.count, 1, "聚合同步失败后不应再发起归档分页请求")
+    XCTAssertTrue(paths.allSatisfy { $0.hasSuffix("/sync") }, "只允许请求 /watch-progress/sync")
+  }
+
+  /// outbox 始终用批量接口，不再保留单条 /report 的兼容分支。
+  func testOutboxUsesBatchEndpointOnly() async throws {
+    let cacheURL = temporaryURL("batch-only-cache")
+    let outboxURL = temporaryURL("batch-only-outbox")
+    defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
+    var paths: [String] = []
+    let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: { request in
+      paths.append(request.url!.path)
       return self.response(request, body: #"{"status":"success"}"#)
     })
     store.configure(enabled: true, baseURL: "https://fixture.invalid")
-    store.report(WatchProgressReporter.Item(aid: 1, cid: 2, bvid: "BVfallback", title: "F"), seconds: 30)
+    store.report(WatchProgressReporter.Item(aid: 1, cid: 2, bvid: "BVbatchonly", title: "F"), seconds: 30)
     try await wait { (try? String(contentsOf: outboxURL, encoding: .utf8)) == "{}" }
-    XCTAssertTrue(paths.contains { $0.hasSuffix("/report") && !$0.hasSuffix("/report-batch") },
-      "批量接口 404 后必须回退单条上报")
+    XCTAssertTrue(paths.allSatisfy { $0.hasSuffix("/report-batch") },
+      "上报必须只走 /report-batch，不能出现单条 /report")
     XCTAssertNil(store.serverStatus)
   }
 

@@ -246,7 +246,7 @@ import SwiftUI
       await resolveStatus(playable.map(\.bvid))
       // 归档页是唯一会遍历到早期视频的地方：借这次加载把永久历史的已读状态
       // 一次性并入卡片缓存，之后 UP 主主页再进入就有完整标记。
-      watchHistory?.syncArchiveIfNeeded(service)
+      watchHistory?.syncArchiveIfNeeded()
     } catch is CancellationError {
     } catch {
       guard historyGeneration == generation else { return }
