@@ -176,8 +176,8 @@
       "library": "libmpg123.0.dylib",
       "formula": "mpg123",
       "version": "1.33.7",
-      "source": "/opt/homebrew/Cellar/mpg123/1.34.0/lib/libmpg123.0.dylib",
-      "sha256": "c0f0c92d5c9991968a83bc033fccaa2130ada92d1916844b9cddec209c7442e4"
+      "source": "/opt/homebrew/Cellar/mpg123/1.34.1/lib/libmpg123.0.dylib",
+      "sha256": "52dce977108966cd8963ae98ef28b92ecbd3ea094414bce3dcdb98fdbcaaeafd"
     },
     {
       "source": ".build/mpv-build/libmpv.2.dylib",
