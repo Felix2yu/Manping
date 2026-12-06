@@ -138,6 +138,7 @@ private enum HistoryError: LocalizedError {
     reportTask?.cancel(); reportTask = nil
     retryTask?.cancel(); retryTask = nil
     officialTask?.cancel(); officialTask = nil
+    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false
     pending.removeAll(); requested.removeAll(); outbox.removeAll(); records.removeAll(); sessions.removeAll(); seenSessions.removeAll(); testStatus = nil
     failureCount = 0; blockedUntil = nil
     persistOutbox()
@@ -152,6 +153,7 @@ private enum HistoryError: LocalizedError {
     reportTask?.cancel(); reportTask = nil
     retryTask?.cancel(); retryTask = nil
     officialTask?.cancel(); officialTask = nil
+    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false
     pending.removeAll(); requested.removeAll(); records.removeAll(); sessions.removeAll(); seenSessions.removeAll()
     failureCount = 0; blockedUntil = nil
     refreshOfficial(force: true)
@@ -177,17 +179,66 @@ private enum HistoryError: LocalizedError {
     persistGeneration &+= 1
     let generation = persistGeneration
     let storageGeneration = self.storageGeneration
-    let snapshot = records
-    persistTask = Task.detached(priority: .utility) { [weak self] in
+    persistTask = Task { [weak self] in
+      guard let self else { return }
       try? await Task.sleep(for: .milliseconds(800))
-      guard !Task.isCancelled else { return }
-      let saved = WatchHistoryCache.save(snapshot, to: cacheURL)
-      await MainActor.run {
-        guard let self, self.storageGeneration == storageGeneration,
-          self.persistGeneration == generation else { return }
-        if saved != self.records { self.records = saved }
-        self.persistTask = nil
+      // 快照必须在写盘时刻从当前状态取：等待期间查询合并或心跳可能产生更新的状态，
+      // 用排程时的旧快照回写会让「已看」标记在刷新后消失。
+      guard !Task.isCancelled, self.storageGeneration == storageGeneration,
+        self.persistGeneration == generation else { return }
+      let snapshot = self.records
+      let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(snapshot) }.value
+      // 编码期间可能换地址/清缓存；代际失效时连文件也不能再写。
+      guard !Task.isCancelled, self.storageGeneration == storageGeneration,
+        self.persistGeneration == generation, let data else { return }
+      _ = WatchHistoryCache.write(data, to: cacheURL)
+      let changed = self.records != snapshot
+      self.persistTask = nil
+      if changed { self.persist() }
+    }
+  }
+
+  /// 会话级一次性把归档里所有已看完/已看过的状态并入已读缓存。卡片按需 query 只能覆盖
+  /// 当前滚到的那一屏：早期视频从不 onAppear，就永远得不到标记。归档分页读取本身很快，
+  /// 一次会话拉一遍即可把永久历史基线补全；合并按 view_at 取新，不会覆盖本机刚开始的播放。
+  private var archiveSyncTask: Task<Void, Never>?
+  private var archiveSynced = false
+  func syncArchiveIfNeeded(_ service: ClientHistoryService) {
+    guard canConnect, !archiveSynced, archiveSyncTask == nil else { return }
+    archiveSynced = true
+    let generation = storageGeneration
+    archiveSyncTask = Task { [weak self] in
+      guard let self else { return }
+      var cursor: Int64 = 0
+      var merged: [String: WatchRecord] = [:]
+      var pages = 0
+      while pages < 200 {
+        guard !Task.isCancelled, generation == self.storageGeneration else { return }
+        do {
+          let page = try await service.history(cursor: cursor, limit: 100)
+          for item in page.records where !item.bvid.isEmpty {
+            let record = WatchRecord(bvid: item.bvid, watched: true, progress: item.progress,
+              duration: item.duration, finished: item.finished, viewAt: item.viewAt)
+            if let current = merged[item.bvid] {
+              merged[item.bvid] = WatchHistoryMerge.choose(current, record)
+            } else {
+              merged[item.bvid] = record
+            }
+          }
+          guard page.next != 0, page.next != cursor else { break }
+          cursor = page.next
+          pages += 1
+        } catch { break }
       }
+      guard !Task.isCancelled, generation == self.storageGeneration, !merged.isEmpty else { return }
+      var updated = self.records
+      for (bvid, record) in merged {
+        let candidate = WatchHistoryMerge.choose(updated[bvid], record)
+        if updated[bvid] != candidate { updated[bvid] = candidate }
+      }
+      if updated != self.records { self.records = updated }
+      self.persist()
+      self.archiveSyncTask = nil
     }
   }
 

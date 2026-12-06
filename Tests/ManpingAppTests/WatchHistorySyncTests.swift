@@ -268,4 +268,61 @@ private actor HistoryTestTransport: AuthTransport {
     try await Task.sleep(for: .milliseconds(20))
     XCTAssertEqual(store.record("BV1fixture")?.progress, 5)
   }
+
+  /// 归档全量同步必须把早期完播视频并入已读缓存：卡片只会 query 滚到的那一屏，
+  /// 早期视频从不 onAppear，靠按需查询永远补不上标记。
+  func testArchiveSyncFillsEarlyFinishedVideos() async throws {
+    let cacheURL = temporaryURL("archive-sync-cache")
+    let outboxURL = temporaryURL("archive-sync-outbox")
+    defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
+    var requests = 0
+    let transport: @MainActor @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
+      requests += 1
+      return self.response(request, body: #"{"status":"success"}"#)
+    }
+    let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: transport)
+    store.configure(enabled: true, baseURL: "https://fixture.invalid")
+
+    var pages = 0
+    let service = ClientHistoryService(baseURL: "https://fixture.invalid", token: "", transport: { request in
+      pages += 1
+      let body: String
+      if pages == 1 {
+        body = #"{"status":"success","data":{"records":[{"bvid":"BVearly","title":"Early","cover":"","author":"","author_mid":0,"duration":100,"progress":100,"view_at":100,"finished":true,"business":"video"}],"next":200,"supports_filtering":true}}"#
+      } else {
+        body = #"{"status":"success","data":{"records":[{"bvid":"BVnewer","title":"Newer","cover":"","author":"","author_mid":0,"duration":100,"progress":100,"view_at":300,"finished":true,"business":"video"}],"next":0,"supports_filtering":true}}"#
+      }
+      return self.response(request, body: body)
+    })
+    store.syncArchiveIfNeeded(service)
+    try await wait { store.record("BVnewer") != nil }
+    XCTAssertEqual(store.record("BVearly")?.finished, true)
+    XCTAssertEqual(store.record("BVnewer")?.viewAt, 300)
+    try await Task.sleep(for: .milliseconds(1000))
+    let saved = try XCTUnwrap(try? String(contentsOf: cacheURL, encoding: .utf8))
+    XCTAssertTrue(saved.contains("BVearly"), "早期完播状态必须落盘，重进页面后才能保持标记")
+    XCTAssertEqual(pages, 2, "归档分页必须读到 next=0 才停")
+  }
+
+  /// 延迟写盘排程时捕获的快照不能回写内存：查询/心跳在 800ms 窗口内产生的新状态必须保留。
+  func testDelayedDiskWriteDoesNotRevertNewerMemoryState() async throws {
+    let cacheURL = temporaryURL("persist-race-cache")
+    let outboxURL = temporaryURL("persist-race-outbox")
+    defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
+    let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: { request in
+      self.response(request, body: #"{"status":"success"}"#)
+    })
+    store.configure(enabled: false, baseURL: "")
+    let item = WatchProgressReporter.Item(aid: 1, cid: 2, bvid: "BVrace", duration: 100)
+    let session = UUID()
+    store.report(item, seconds: 10, sessionID: session)
+    store.report(item, seconds: 90, sessionID: session)
+    XCTAssertEqual(store.record("BVrace")?.progress, 90)
+    try await Task.sleep(for: .milliseconds(1200))
+    XCTAssertEqual(store.record("BVrace")?.progress, 90,
+      "延迟写盘完成后，旧快照不能覆盖查询/心跳刚写入的状态")
+    let saved = try XCTUnwrap(try? Data(contentsOf: cacheURL))
+    let decoded = try JSONDecoder().decode([String: WatchRecord].self, from: saved)
+    XCTAssertEqual(decoded["BVrace"]?.progress, 90, "磁盘上也不能留下旧快照")
+  }
 }

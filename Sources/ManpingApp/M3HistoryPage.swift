@@ -24,7 +24,7 @@ struct M3HistoryPage: View {
   init(model: AppModel) {
     self.model = model
     _history = StateObject(wrappedValue: HistoryPageModel(service: model.service, rpc: Self.makeRPC(model)))
-    _archive = StateObject(wrappedValue: ArchiveBrowserModel(service: model.clientHistory))
+    _archive = StateObject(wrappedValue: ArchiveBrowserModel(service: model.clientHistory, watchHistory: model.watchHistory))
   }
   private static func makeRPC(_ model: AppModel) -> LibraryRPCService? {
     let installation = InstallationIdentity.library
@@ -303,7 +303,7 @@ struct M3HistoryPage: View {
         PageStateView(title: "还没有连接 bili-history",
           message: "在 设置 › 隐私 › bili-history 里填上服务器地址，归档的历史、稍后再看和收藏就会出现在这里。",
           icon: "archivebox")
-      } else if archive.isLoading && archive.history.isEmpty && archive.segment == .history && archive.summary == nil {
+      } else if archive.isLoading && archive.history.isEmpty && archive.segment == .history {
         PageStateView(.loading, title: "正在读取归档…")
       } else if archive.segment == .history && archive.history.isEmpty, let error = archive.error {
         PageStateView(.error, title: "没能读取归档", message: error, icon: "wifi.exclamationmark", actionTitle: "重试") {

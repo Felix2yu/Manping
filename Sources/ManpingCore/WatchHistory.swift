@@ -123,12 +123,18 @@ public enum WatchHistoryCache {
     return decoded
   }
 
-  @discardableResult public static func save(_ records: [String: WatchRecord], to url: URL) -> [String: WatchRecord] {
-    guard let data = try? JSONEncoder().encode(records) else { return records }
+  /// 原子写入已编码的状态。调用方在写入前完成代际校验；主线程写盘只是一次小文件替换，
+  /// 真正的 JSON 编码仍可放到后台线程。
+  @discardableResult public static func write(_ data: Data, to url: URL) -> Bool {
     let folder = url.deletingLastPathComponent()
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
-    try? data.write(to: url, options: .atomic)
+    return (try? data.write(to: url, options: .atomic)) != nil
+  }
+
+  @discardableResult public static func save(_ records: [String: WatchRecord], to url: URL) -> [String: WatchRecord] {
+    guard let data = try? JSONEncoder().encode(records) else { return records }
+    write(data, to: url)
     return records
   }
 }

@@ -44,6 +44,7 @@ import SwiftUI
   @Published private(set) var laterSupportsFiltering = false
 
   private let service: ClientHistoryService?
+  private let watchHistory: WatchHistoryStore?
   private var historyCursor: Int64 = 0
   private var historyGeneration = UUID()
   private var laterGeneration = UUID()
@@ -54,8 +55,9 @@ import SwiftUI
 
   /// Nil service means the user never filled in a bili-history address: every
   /// load becomes a no-op instead of an error banner.
-  init(service: ClientHistoryService?) {
+  init(service: ClientHistoryService?, watchHistory: WatchHistoryStore? = nil) {
     self.service = service
+    self.watchHistory = watchHistory
   }
 
   func isDeleted(_ bvid: String) -> Bool { !bvid.isEmpty && deleted.contains(bvid) }
@@ -148,7 +150,7 @@ import SwiftUI
 
   func refresh() async {
     loadedOverview = false
-    history = []
+    // 历史列表保留到新数据返回，避免手动刷新时的整屏空白；其余分栏没有缓存价值。
     later = []
     folders = []
     favoriteContents = []
@@ -206,9 +208,10 @@ import SwiftUI
 
   private func loadHistory(reset: Bool) async {
     guard let service else { return }
+    // 切回归档 tab 时保留上一屏数据，等新页面到达后再整体替换：
+    // 先清空再请求会让「点击 → 显示内容」之间出现无谓的空白期。
     if reset {
       historyGeneration = UUID()
-      history = []
       historyCursor = 0
       hiddenNonVideo = 0
       hasMore = false
@@ -227,11 +230,19 @@ import SwiftUI
       guard historyGeneration == generation else { return }
       supportsFiltering = page.supportsFiltering == true
       let playable = page.records.filter(\.isPlayable)
-      hiddenNonVideo += page.records.count - playable.count
-      history.append(contentsOf: playable)
+      if reset {
+        hiddenNonVideo = page.records.count - playable.count
+        history = playable
+      } else {
+        hiddenNonVideo += page.records.count - playable.count
+        history.append(contentsOf: playable)
+      }
       historyCursor = page.next
       hasMore = page.next != 0
       await resolveStatus(playable.map(\.bvid))
+      // 归档页是唯一会遍历到早期视频的地方：借这次加载把永久历史的已读状态
+      // 一次性并入卡片缓存，之后 UP 主主页再进入就有完整标记。
+      if let watchHistory { watchHistory.syncArchiveIfNeeded(service) }
     } catch is CancellationError {
     } catch {
       guard historyGeneration == generation else { return }
