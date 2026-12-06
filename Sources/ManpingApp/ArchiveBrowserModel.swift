@@ -46,6 +46,7 @@ import SwiftUI
   private let service: ClientHistoryService?
   private let watchHistory: WatchHistoryStore?
   private var historyCursor: Int64 = 0
+  private var historyCursorBvid: String? = nil
   private var historyGeneration = UUID()
   private var laterGeneration = UUID()
   private var laterPage = 0
@@ -158,6 +159,7 @@ import SwiftUI
     deleted = []
     statusAsked = []
     historyCursor = 0
+    historyCursorBvid = nil
     laterPage = 0
     contentsPage = 0
     hasMore = false
@@ -213,6 +215,7 @@ import SwiftUI
     if reset {
       historyGeneration = UUID()
       historyCursor = 0
+      historyCursorBvid = nil
       hiddenNonVideo = 0
       hasMore = false
     }
@@ -224,8 +227,8 @@ import SwiftUI
     error = nil
     defer { if historyGeneration == generation { isLoading = false } }
     do {
-      let page = try await service.history(cursor: historyCursor, limit: 40,
-        keyword: requestedKeyword, filter: requestedFilter)
+      let page = try await service.history(cursor: historyCursor, cursorBvid: historyCursorBvid,
+        dedupe: true, limit: 40, keyword: requestedKeyword, filter: requestedFilter)
       try Task.checkCancellation()
       guard historyGeneration == generation else { return }
       supportsFiltering = page.supportsFiltering == true
@@ -238,11 +241,12 @@ import SwiftUI
         history.append(contentsOf: playable)
       }
       historyCursor = page.next
+      historyCursorBvid = page.nextBvid
       hasMore = page.next != 0
       await resolveStatus(playable.map(\.bvid))
       // 归档页是唯一会遍历到早期视频的地方：借这次加载把永久历史的已读状态
       // 一次性并入卡片缓存，之后 UP 主主页再进入就有完整标记。
-      if let watchHistory { watchHistory.syncArchiveIfNeeded(service) }
+      watchHistory?.syncArchiveIfNeeded(service)
     } catch is CancellationError {
     } catch {
       guard historyGeneration == generation else { return }

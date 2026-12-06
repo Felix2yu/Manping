@@ -142,17 +142,25 @@ public struct ArchivePage: Decodable, Equatable, Sendable {
   public let records: [ArchiveVideo]
   /// The cursor for the next page; 0 means the archive has no more rows.
   public let next: Int64
+  /// Tie-breaker for rows sharing the same view_at second. Nil on older servers.
+  public let nextBvid: String?
   /// Older servers omit capability metadata; filters stay disabled until a page
   /// explicitly confirms that the server understands them.
   public let supportsFiltering: Bool?
 
-  public init(records: [ArchiveVideo] = [], next: Int64 = 0, supportsFiltering: Bool? = nil) {
+  public init(records: [ArchiveVideo] = [], next: Int64 = 0, nextBvid: String? = nil,
+    supportsFiltering: Bool? = nil) {
     self.records = records
     self.next = next
+    self.nextBvid = nextBvid
     self.supportsFiltering = supportsFiltering
   }
 
-  enum CodingKeys: String, CodingKey { case records, next, supportsFiltering = "supports_filtering" }
+  enum CodingKeys: String, CodingKey {
+    case records, next
+    case nextBvid = "next_bvid"
+    case supportsFiltering = "supports_filtering"
+  }
 }
 
 /// The one-line summary above the archive list. `seconds` is the sum of the

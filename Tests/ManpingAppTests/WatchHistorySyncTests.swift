@@ -95,9 +95,12 @@ private actor HistoryTestTransport: AuthTransport {
     defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
     var requests: [URLRequest] = []
     var failReport = true
+    let isReport = { (request: URLRequest) in
+      request.url!.path.hasSuffix("/report") || request.url!.path.hasSuffix("/report-batch")
+    }
     let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: { request in
       requests.append(request)
-      if request.url!.path.hasSuffix("/report") {
+      if isReport(request) {
         if failReport {
           failReport = false
           return self.response(request, status: 500, body: "{}")
@@ -116,7 +119,7 @@ private actor HistoryTestTransport: AuthTransport {
     XCTAssertTrue(store.serverStatus != nil)
 
     _ = await store.testConnection()
-    try await wait { requests.filter { $0.url!.path.hasSuffix("/report") }.count == 2 }
+    try await wait { requests.filter(isReport).count == 2 }
     try await wait { (try? String(contentsOf: outboxURL, encoding: .utf8)) == "{}" }
     XCTAssertNil(store.serverStatus)
   }
@@ -269,39 +272,94 @@ private actor HistoryTestTransport: AuthTransport {
     XCTAssertEqual(store.record("BV1fixture")?.progress, 5)
   }
 
-  /// 归档全量同步必须把早期完播视频并入已读缓存：卡片只会 query 滚到的那一屏，
-  /// 早期视频从不 onAppear，靠按需查询永远补不上标记。
+  /// 聚合同步必须一次拿到早期完播视频并落盘：旧的 356 页分页方式既高频又会漏掉
+  /// 最旧的那部分。新接口一条记录只带四个字段，客户端不再自己遍历归档。
   func testArchiveSyncFillsEarlyFinishedVideos() async throws {
     let cacheURL = temporaryURL("archive-sync-cache")
     let outboxURL = temporaryURL("archive-sync-outbox")
     defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
-    var requests = 0
+    var requests: [URLRequest] = []
     let transport: @MainActor @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
-      requests += 1
-      return self.response(request, body: #"{"status":"success"}"#)
+      requests.append(request)
+      let body = #"{"status":"success","data":{"records":[{"bvid":"BVearly","watched":true,"progress":100,"duration":100,"finished":true,"view_at":100},{"bvid":"BVnewer","watched":true,"progress":100,"duration":100,"finished":true,"view_at":300}],"next":0,"has_more":false,"server_at":300}}"#
+      return self.response(request, body: body)
     }
     let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: transport)
     store.configure(enabled: true, baseURL: "https://fixture.invalid")
-
-    var pages = 0
-    let service = ClientHistoryService(baseURL: "https://fixture.invalid", token: "", transport: { request in
-      pages += 1
-      let body: String
-      if pages == 1 {
-        body = #"{"status":"success","data":{"records":[{"bvid":"BVearly","title":"Early","cover":"","author":"","author_mid":0,"duration":100,"progress":100,"view_at":100,"finished":true,"business":"video"}],"next":200,"supports_filtering":true}}"#
-      } else {
-        body = #"{"status":"success","data":{"records":[{"bvid":"BVnewer","title":"Newer","cover":"","author":"","author_mid":0,"duration":100,"progress":100,"view_at":300,"finished":true,"business":"video"}],"next":0,"supports_filtering":true}}"#
-      }
-      return self.response(request, body: body)
-    })
-    store.syncArchiveIfNeeded(service)
+    store.syncArchiveIfNeeded()
     try await wait { store.record("BVnewer") != nil }
     XCTAssertEqual(store.record("BVearly")?.finished, true)
     XCTAssertEqual(store.record("BVnewer")?.viewAt, 300)
+    XCTAssertEqual(requests.count, 1, "聚合同步必须只发一个请求，而不是逐页遍历归档")
+    XCTAssertTrue(requests.first?.url?.absoluteString.contains("/sync") == true)
     try await Task.sleep(for: .milliseconds(1000))
     let saved = try XCTUnwrap(try? String(contentsOf: cacheURL, encoding: .utf8))
     XCTAssertTrue(saved.contains("BVearly"), "早期完播状态必须落盘，重进页面后才能保持标记")
-    XCTAssertEqual(pages, 2, "归档分页必须读到 next=0 才停")
+  }
+
+  /// 增量同步把上次的 server_at 作为 since 发回服务端，只取变更记录。
+  func testArchiveSyncUsesIncrementalSince() async throws {
+    let cacheURL = temporaryURL("archive-since-cache")
+    let outboxURL = temporaryURL("archive-since-outbox")
+    defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
+    var requests: [URLRequest] = []
+    let transport: @MainActor @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
+      requests.append(request)
+      let body = #"{"status":"success","data":{"records":[{"bvid":"BVinc","watched":true,"progress":42,"duration":100,"finished":false,"view_at":500}],"server_at":500}}"#
+      return self.response(request, body: body)
+    }
+    let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: transport)
+    store.configure(enabled: true, baseURL: "https://fixture.invalid")
+    store.syncArchiveIfNeeded()
+    try await wait { store.record("BVinc") != nil }
+    store.refreshArchiveSync()
+    try await wait { requests.count >= 2 }
+    let second = try XCTUnwrap(requests.last?.httpBody)
+    let payload = try XCTUnwrap(try JSONSerialization.jsonObject(with: second) as? [String: Any])
+    XCTAssertEqual(payload["since"] as? Int64, 500, "第二次同步必须带上上次 server_at")
+  }
+
+  /// 服务端还没有 /sync 时，客户端必须回退到归档分页，早期已读不能因此丢失。
+  func testArchiveSyncFallsBackToPagingOnOldServer() async throws {
+    let cacheURL = temporaryURL("archive-fallback-cache")
+    let outboxURL = temporaryURL("archive-fallback-outbox")
+    defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
+    let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: { request in
+      self.response(request, status: 404, body: "{}")
+    })
+    store.configure(enabled: true, baseURL: "https://fixture.invalid")
+    var pages = 0
+    let service = ClientHistoryService(baseURL: "https://fixture.invalid", token: "", transport: { request in
+      pages += 1
+      let body = pages == 1
+        ? #"{"status":"success","data":{"records":[{"bvid":"BVold","title":"Old","cover":"","author":"","author_mid":0,"duration":100,"progress":100,"view_at":100,"finished":true}],"next":200,"supports_filtering":true}}"#
+        : #"{"status":"success","data":{"records":[],"next":0,"supports_filtering":true}}"#
+      return self.response(request, body: body)
+    })
+    store.syncArchiveIfNeeded(service)
+    try await wait { store.record("BVold") != nil }
+    XCTAssertEqual(store.record("BVold")?.finished, true)
+    XCTAssertEqual(pages, 2, "旧服务端必须回退分页并读到 next=0")
+  }
+
+  /// 服务端还没有 /report-batch 时，outbox 仍要逐条上报，不能卡住心跳。
+  func testReportBatchFallsBackToSingleReport() async throws {
+    let cacheURL = temporaryURL("batch-fallback-cache")
+    let outboxURL = temporaryURL("batch-fallback-outbox")
+    defer { try? FileManager.default.removeItem(at: cacheURL); try? FileManager.default.removeItem(at: outboxURL) }
+    var paths: [String] = []
+    let store = WatchHistoryStore(cacheURL: cacheURL, outboxURL: outboxURL, transport: { request in
+      let path = request.url!.path
+      paths.append(path)
+      if path.hasSuffix("/report-batch") { return self.response(request, status: 404, body: "{}") }
+      return self.response(request, body: #"{"status":"success"}"#)
+    })
+    store.configure(enabled: true, baseURL: "https://fixture.invalid")
+    store.report(WatchProgressReporter.Item(aid: 1, cid: 2, bvid: "BVfallback", title: "F"), seconds: 30)
+    try await wait { (try? String(contentsOf: outboxURL, encoding: .utf8)) == "{}" }
+    XCTAssertTrue(paths.contains { $0.hasSuffix("/report") && !$0.hasSuffix("/report-batch") },
+      "批量接口 404 后必须回退单条上报")
+    XCTAssertNil(store.serverStatus)
   }
 
   /// 延迟写盘排程时捕获的快照不能回写内存：查询/心跳在 800ms 窗口内产生的新状态必须保留。

@@ -138,7 +138,7 @@ private enum HistoryError: LocalizedError {
     reportTask?.cancel(); reportTask = nil
     retryTask?.cancel(); retryTask = nil
     officialTask?.cancel(); officialTask = nil
-    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false
+    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false; syncSince = 0; batchReportUnavailable = false
     pending.removeAll(); requested.removeAll(); outbox.removeAll(); records.removeAll(); sessions.removeAll(); seenSessions.removeAll(); testStatus = nil
     failureCount = 0; blockedUntil = nil
     persistOutbox()
@@ -153,7 +153,7 @@ private enum HistoryError: LocalizedError {
     reportTask?.cancel(); reportTask = nil
     retryTask?.cancel(); retryTask = nil
     officialTask?.cancel(); officialTask = nil
-    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false
+    archiveSyncTask?.cancel(); archiveSyncTask = nil; archiveSynced = false; syncSince = 0; batchReportUnavailable = false
     pending.removeAll(); requested.removeAll(); records.removeAll(); sessions.removeAll(); seenSessions.removeAll()
     failureCount = 0; blockedUntil = nil
     refreshOfficial(force: true)
@@ -203,45 +203,125 @@ private enum HistoryError: LocalizedError {
   /// 一次会话拉一遍即可把永久历史基线补全；合并按 view_at 取新，不会覆盖本机刚开始的播放。
   private var archiveSyncTask: Task<Void, Never>?
   private var archiveSynced = false
-  func syncArchiveIfNeeded(_ service: ClientHistoryService) {
+  /// Newest view_at already confirmed from the server; sent as `since` on the
+  /// next sync so an incremental refresh transfers only changed records.
+  private var syncSince: Int64 = 0
+
+  /// Fetches the server's aggregate watch state in one request. The old approach
+  /// paged through the entire archive (356 requests in a 35k-row library) just to
+  /// reconstruct the same map locally; `/watch-progress/sync` returns one entry
+  /// per bvid with only the four fields a cover needs.
+  /// `service` is only used when the server is too old to have /watch-progress/sync:
+  /// in that case the legacy path pages through the archive once and merges the
+  /// same four fields locally. New servers answer in a single request.
+  func syncArchiveIfNeeded(_ service: ClientHistoryService? = nil) {
     guard canConnect, !archiveSynced, archiveSyncTask == nil else { return }
     archiveSynced = true
     let generation = storageGeneration
     archiveSyncTask = Task { [weak self] in
       guard let self else { return }
-      var cursor: Int64 = 0
-      var merged: [String: WatchRecord] = [:]
-      var pages = 0
-      // 归档按观看会话存行，同一 bvid 可有多行；实测 3.5 万行约需 356 页，
-      // 上限留足余量并靠 next=0 自然终止，不能截在 200 页而漏掉最旧的早期记录。
-      while pages < 1000 {
-        guard !Task.isCancelled, generation == self.storageGeneration else { return }
+      let since = self.syncSince
+      let records: [WatchRecord]
+      var newest = since
+      do {
+        let page: SyncResponse.SyncData
         do {
-          let page = try await service.history(cursor: cursor, limit: 100)
-          for item in page.records where !item.bvid.isEmpty {
-            let record = WatchRecord(bvid: item.bvid, watched: true, progress: item.progress,
-              duration: item.duration, finished: item.finished, viewAt: item.viewAt)
-            if let current = merged[item.bvid] {
-              merged[item.bvid] = WatchHistoryMerge.choose(current, record)
-            } else {
-              merged[item.bvid] = record
-            }
-          }
-          guard page.next != 0, page.next != cursor else { break }
-          cursor = page.next
-          pages += 1
-        } catch { break }
+          page = try await self.sendSync(since: since)
+        } catch HistoryError.http(404) {
+          // Older bili-history has no aggregate endpoint: fall back to one
+          // archive pass. This is slower but keeps old deployments working.
+          guard let service else { return }
+          let legacy = await self.legacySync(service)
+          records = legacy.records
+          newest = max(newest, legacy.newest)
+          self.applySync(records: records, newest: newest, generation: generation)
+          self.archiveSyncTask = nil
+          return
+        }
+        records = page.records
+        if let serverAt = page.serverAt, serverAt > newest { newest = serverAt }
+      } catch {
+        // A failed sync leaves the cache intact; the next session retries.
+        self.archiveSyncTask = nil
+        return
       }
-      guard !Task.isCancelled, generation == self.storageGeneration, !merged.isEmpty else { return }
-      var updated = self.records
-      for (bvid, record) in merged {
-        let candidate = WatchHistoryMerge.choose(updated[bvid], record)
-        if updated[bvid] != candidate { updated[bvid] = candidate }
-      }
-      if updated != self.records { self.records = updated }
-      self.persist()
+      self.applySync(records: records, newest: newest, generation: generation)
       self.archiveSyncTask = nil
     }
+  }
+
+  private func applySync(records: [WatchRecord], newest: Int64, generation: UInt64) {
+    guard !Task.isCancelled, generation == self.storageGeneration else { return }
+    var updated = self.records
+    var latest = newest
+    for record in records where !record.bvid.isEmpty {
+      let candidate = WatchHistoryMerge.choose(updated[record.bvid], record)
+      if updated[record.bvid] != candidate { updated[record.bvid] = candidate }
+      if record.viewAt > latest { latest = record.viewAt }
+    }
+    self.syncSince = latest
+    if updated != self.records { self.records = updated }
+    self.persist()
+  }
+
+  /// Legacy fallback for servers predating /watch-progress/sync. Pages through
+  /// the archive once (dedupe keeps one row per bvid) and keeps the newest state.
+  private func legacySync(_ service: ClientHistoryService) async -> (records: [WatchRecord], newest: Int64) {
+    var cursor: Int64 = 0
+    var bvid: String? = nil
+    var merged: [String: WatchRecord] = [:]
+    var pages = 0
+    var newest: Int64 = 0
+    while pages < 1000 {
+      guard !Task.isCancelled else { break }
+      do {
+        let page = try await service.history(cursor: cursor, cursorBvid: bvid, dedupe: true, limit: 100)
+        for item in page.records where !item.bvid.isEmpty {
+          let record = WatchRecord(bvid: item.bvid, watched: true, progress: item.progress,
+            duration: item.duration, finished: item.finished, viewAt: item.viewAt)
+          merged[item.bvid] = WatchHistoryMerge.choose(merged[item.bvid], record)
+          if item.viewAt > newest { newest = item.viewAt }
+        }
+        guard page.next != 0, page.next != cursor else { break }
+        cursor = page.next
+        bvid = page.nextBvid
+        pages += 1
+      } catch { break }
+    }
+    return (Array(merged.values), newest)
+  }
+
+  /// Re-runs the aggregate sync with the current `since` baseline, e.g. after a
+  /// manual 测试连接 clears the backoff.
+  func refreshArchiveSync() {
+    archiveSynced = false
+    syncArchiveIfNeeded()
+  }
+
+  private struct SyncResponse: Decodable {
+    let status: String
+    let message: String?
+    let data: SyncData?
+    struct SyncData: Decodable {
+      let records: [WatchRecord]
+      let next: Int64?
+      let hasMore: Bool?
+      let serverAt: Int64?
+      enum CodingKeys: String, CodingKey {
+        case records, next
+        case hasMore = "has_more"
+        case serverAt = "server_at"
+      }
+    }
+  }
+
+  private func sendSync(since: Int64) async throws -> SyncResponse.SyncData {
+    let data = try await send(path: "sync", body: ["since": since])
+    let decoded = try JSONDecoder().decode(SyncResponse.self, from: data)
+    guard decoded.status == "success", let payload = decoded.data else {
+      throw HistoryError.api(decoded.message ?? "")
+    }
+    return payload
   }
 
   private func loadOutbox() -> [String: ReportBody] {
@@ -513,19 +593,37 @@ private enum HistoryError: LocalizedError {
     noteFailure()
   }
 
+  /// True once a server answers 404 to /report-batch: keep using the single
+  /// report endpoint instead of retrying an unsupported route every heartbeat.
+  private var batchReportUnavailable = false
+
   private func flushOutbox() {
     guard canConnect, reportTask == nil, !outbox.isEmpty, !isBlocked else { return }
     let generation = storageGeneration
     reportTask = Task { [weak self] in
       guard let self else { return }
       while generation == self.storageGeneration, !self.outbox.isEmpty {
-        guard !self.isBlocked, let entry = self.outbox.first else { break }
+        guard !self.isBlocked else { break }
+        let batch = Array(self.outbox.prefix(self.batchReportUnavailable ? 1 : 100))
         do {
-          _ = try await self.send(path: "report", body: entry.value)
+          if self.batchReportUnavailable {
+            guard let entry = batch.first else { break }
+            _ = try await self.send(path: "report", body: entry.value)
+          } else {
+            // One request for up to 100 heartbeats instead of one per video.
+            let data = try await self.send(path: "report-batch", body: ["items": batch.map(\.value)])
+            let response = try? JSONDecoder().decode(BatchReportResponse.self, from: data)
+            guard response?.status == "success" else { self.noteFailure(); break }
+          }
           guard generation == self.storageGeneration else { break }
-          if self.outbox[entry.key] == entry.value { self.outbox.removeValue(forKey: entry.key) }
+          for entry in batch where self.outbox[entry.key] == entry.value {
+            self.outbox.removeValue(forKey: entry.key)
+          }
           self.persistOutbox()
           self.noteSuccess()
+        } catch HistoryError.http(404) where !self.batchReportUnavailable {
+          // Old bili-history has no batch endpoint; fall back to single reports.
+          self.batchReportUnavailable = true
         } catch {
           guard generation == self.storageGeneration else { break }
           self.noteFailure()
@@ -534,5 +632,9 @@ private enum HistoryError: LocalizedError {
       }
       if generation == self.storageGeneration { self.reportTask = nil }
     }
+  }
+
+  private struct BatchReportResponse: Decodable {
+    let status: String
   }
 }

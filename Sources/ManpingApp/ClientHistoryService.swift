@@ -36,10 +36,13 @@ import ManpingCore
     return page.records
   }
 
-  func history(cursor: Int64 = 0, limit: Int = 40, keyword: String = "", business: String = "", year: Int = 0,
+  func history(cursor: Int64 = 0, cursorBvid: String? = nil, dedupe: Bool = false,
+    limit: Int = 40, keyword: String = "", business: String = "", year: Int = 0,
     filter: ArchiveHistoryFilter = ArchiveHistoryFilter()) async throws -> ArchivePage
   {
     var body: [String: Any] = ["cursor": cursor, "limit": limit]
+    if let cursorBvid, !cursorBvid.isEmpty { body["cursor_bvid"] = cursorBvid }
+    if dedupe { body["dedupe"] = true }
     if !keyword.isEmpty { body["keyword"] = keyword }
     if !business.isEmpty { body["business"] = business }
     if year > 0 { body["year"] = year }
