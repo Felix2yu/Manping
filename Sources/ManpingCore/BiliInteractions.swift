@@ -189,13 +189,20 @@ extension BiliService {
     }
     _ = try await appREST(.favorite, fields: fields, expectedIdentity: expectedIdentity)
   }
-  public func setFollowing(mid: Int64, following: Bool, expectedIdentity: AuthSnapshot? = nil) async throws {
-    try await setFollowing(mid: mid, following: following, expectedIdentity: expectedIdentity, beforeSend: {})
+  public func setFollowing(mid: Int64, following: Bool, groupIDs: [Int64]? = nil,
+                           expectedIdentity: AuthSnapshot? = nil) async throws {
+    try await setFollowing(mid: mid, following: following, groupIDs: groupIDs,
+      expectedIdentity: expectedIdentity, beforeSend: {})
   }
-  func setFollowing(mid: Int64, following: Bool, expectedIdentity: AuthSnapshot?,
+  func setFollowing(mid: Int64, following: Bool, groupIDs: [Int64]? = nil,
+                    expectedIdentity: AuthSnapshot?,
                     beforeSend: @escaping @Sendable () throws -> Void) async throws {
     try positiveIdentifier(mid)
-    _ = try await appREST(.following, fields: ["fid": String(mid), "act": following ? "1" : "2"],
+    var fields = ["fid": String(mid), "act": following ? "1" : "2"]
+    if following, let groupIDs, !groupIDs.isEmpty {
+      fields["tagids"] = Array(Set(groupIDs)).sorted().map(String.init).joined(separator: ",")
+    }
+    _ = try await appREST(.following, fields: fields,
       expectedIdentity: expectedIdentity, beforeSend: beforeSend)
   }
   func positiveIdentifier(_ value: Int64) throws {

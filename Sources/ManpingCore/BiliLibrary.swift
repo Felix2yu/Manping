@@ -143,14 +143,16 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
   public let subtitle: String
   public let cover: URL?
   public let destination: Destination
+  /// When the row joined the collection (稍后再看 / 收藏 keep their own stamp); nil without one.
+  public let addedAt: Int64?
   public init(id: String, title: String, subtitle: String = "", cover: URL? = nil,
-              destination: Destination) {
+              destination: Destination, addedAt: Int64? = nil) {
     self.id = id; self.title = title; self.subtitle = subtitle
-    self.cover = cover; self.destination = destination
+    self.cover = cover; self.destination = destination; self.addedAt = addedAt
   }
-  public static func video(_ video: Video, subtitle: String? = nil) -> Self {
+  public static func video(_ video: Video, subtitle: String? = nil, addedAt: Int64? = nil) -> Self {
     Self(id: video.id, title: video.title, subtitle: subtitle ?? video.author,
-         cover: video.cover, destination: .video(video))
+         cover: video.cover, destination: .video(video), addedAt: addedAt)
   }
 }
 /// 「全部播放」: gathers a collection's playable videos page by page (up to `limit`), skipping

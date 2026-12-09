@@ -158,7 +158,7 @@ struct VideoCover: View {
     String(format: "%02d:%02d", max(0, seconds) / 60, max(0, seconds) % 60)
   }
 
-  static func count(_ value: Int) -> String {
+  nonisolated static func count(_ value: Int) -> String {
     if value >= 100_000_000 { return String(format: "%.1f亿", Double(value) / 100_000_000) }
     if value >= 10_000 { return String(format: "%.1f万", Double(value) / 10_000) }
     return String(value)
@@ -179,8 +179,10 @@ private struct CoverHoverRegion: ViewModifier {
   }
 }
 
-/// FreeTube-style watched artwork: desaturated and dimmed at rest, full colour while
-/// hovered. Only the picture is affected; the badges and progress bar stay crisp.
+/// Watched artwork: muted at rest, full colour while hovered. Only the picture is affected;
+/// the badges and progress bar stay crisp. Full greyscale plus a heavy dark wash looks grim on
+/// covers with faces, so desaturate partially — enough to read at a glance, but keeping skin
+/// tones — with only a modest dim and scrim.
 private struct WatchedCoverSurface<Content: View>: View {
   @ObservedObject var store: WatchHistoryStore
   let bvid: String
@@ -195,20 +197,22 @@ private struct WatchedCoverSurface<Content: View>: View {
   }
 
   var body: some View {
-    let watched = store.record(bvid)?.watched == true
-    // 未看封面占绝大多数。grayscale(0)/brightness(0)、空 overlay 与动画依赖仍是每张卡
-    // 都要重建的视图层：滚动时按帧进入 AttributeGraph。只在已看时建立这些效果层。
-    if !watched {
+    let viewed = store.record(bvid)?.isViewed == true
+    // 未看封面占绝大多数。saturation(1)/brightness(0)、空 overlay 与动画依赖仍是每张卡
+    // 都要重建的视图层：滚动时按帧进入 AttributeGraph。只在真正看过时建立这些效果层。
+    if !viewed {
       content
     } else {
       let dimmed = !hovered
       content
-        .grayscale(dimmed ? 0.95 : 0)
-        .brightness(dimmed ? -0.18 : 0)
+        // 去掉约七成色彩但仍留肤色，避免人脸在全灰度＋重压暗下显得瘆人；压暗与遮罩
+        // 取全灰方案和过淡方案之间的中间值，一眼可辨「已看」又不至于死黑，悬停即恢复。
+        .saturation(dimmed ? 0.32 : 1)
+        .brightness(dimmed ? -0.10 : 0)
         .overlay {
           if dimmed {
             RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-              .fill(.black.opacity(0.22))
+              .fill(.black.opacity(0.14))
           }
         }
         .animation(Theme.hoverAnimation, value: dimmed)
@@ -272,6 +276,12 @@ struct VideoCard: View {
     let text = date.string(from: Date(timeIntervalSince1970: Double(epoch))) as NSString
     dateCache.setObject(text, forKey: key)
     return text as String
+  }
+
+  /// 「3个月前加入」, for the collection lists. The line's right slot holds one string only, and
+  /// an absolute 加入 date beside an absolute 投稿 date reads as the same date twice.
+  static func addedText(_ epoch: Int64) -> String {
+    relative.localizedString(for: Date(timeIntervalSince1970: Double(epoch)), relativeTo: .now) + "加入"
   }
 
   private static let dateCache = NSCache<NSNumber, NSString>()
@@ -347,7 +357,7 @@ struct WatchedBadge: View {
   /// The small thumbnails in the moments feed only have room for the checkmark.
   var compact = false
   var body: some View {
-    if let record = store.record(bvid), record.watched {
+    if let record = store.record(bvid), record.isViewed {
       Group {
         if compact {
           Image(systemName: "checkmark.circle.fill")
@@ -372,8 +382,9 @@ struct WatchedBadge: View {
   }
 }
 
-/// The thin bar a half-watched video leaves at the bottom of its cover. Completed
-/// videos are covered by the 已看 marker alone.
+/// The thin bar a partially watched video leaves at the bottom of its cover. Unlike the 已看
+/// badge, this follows raw `watched`: even a short play leaves a real position worth resuming.
+/// Completed videos are covered by the 已看 marker alone.
 struct WatchProgressBar: View {
   @ObservedObject var store: WatchHistoryStore
   let bvid: String

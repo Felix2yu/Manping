@@ -194,9 +194,13 @@ struct M3UserFollowButton: View {
   @ObservedObject var model: AppModel
   var compact = false
   var prominent = false
+  @State private var showingGroupPicker = false
   private var followed: Bool { relations.relations[mid]?.isFollowing == true }
   var body: some View {
-    Button { Task { await relations.toggle(mid: mid) { model.showingLogin = true } } } label: {
+    Button {
+      if followed { Task { await relations.toggle(mid: mid) { model.showingLogin = true } } }
+      else { showingGroupPicker = true }
+    } label: {
       Group {
         if relations.busy.contains(mid) { ProgressView().controlSize(.mini) }
         else if prominent { Label(followed ? "已关注" : "关注", systemImage: followed ? "checkmark" : "plus") }
@@ -206,6 +210,56 @@ struct M3UserFollowButton: View {
     }.modifier(FollowButtonStyle(compact: compact, followed: followed, prominent: prominent))
       .disabled(!relations.canToggle(mid))
       .help(relations.errors[mid] ?? (mid == relations.selfID ? "当前账号" :
-        relations.relations[mid]?.isFollowing == nil ? "关注状态尚未确认；可在菜单刷新" : followed ? "取消关注" : "关注"))
+        relations.relations[mid]?.isFollowing == nil ? "关注状态尚未确认；可在菜单刷新" : followed ? "取消关注" : "选择分组并关注"))
+      .sheet(isPresented: $showingGroupPicker) {
+        FollowGroupPicker(relations: relations, mid: mid) { groupIDs in
+          Task { await relations.follow(mid: mid, groupIDs: groupIDs) { model.showingLogin = true } }
+        }
+      }
+  }
+}
+
+/// Follow confirmation with optional multi-group membership. An empty selection still
+/// follows the user — B 站 puts them in the default group when `tagids` is omitted.
+private struct FollowGroupPicker: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.dismiss) private var dismiss
+  @ObservedObject var relations: UserRelationsModel
+  let mid: Int64
+  let confirm: ([Int64]) -> Void
+  @State private var selected: Set<Int64> = []
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("关注分组").font(Theme.Font.section)
+      if relations.groupsLoading {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("正在加载分组…").font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+        }
+      } else if relations.groups.isEmpty {
+        Text("暂时无法加载分组；可直接关注，稍后在关注列表归类。")
+          .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+      } else {
+        Text("可多选；不选则加入默认分组。")
+          .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+        ForEach(relations.groups) { group in
+          Toggle(group.title, isOn: binding(for: group.id)).toggleStyle(.checkbox)
+        }
+      }
+      HStack {
+        Spacer()
+        Button("取消") { dismiss() }.buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
+        Button("关注") { confirm(Array(selected)); dismiss() }
+          .buttonStyle(AppButtonStyle(role: .primary)).keyboardShortcut(.defaultAction)
+          .disabled(relations.busy.contains(mid))
+      }
+    }.padding(24).frame(width: 360)
+      .task { await relations.loadGroups() }
+  }
+  private func binding(for id: Int64) -> Binding<Bool> {
+    Binding(get: { selected.contains(id) }, set: { on in
+      if on { selected.insert(id) } else { selected.remove(id) }
+    })
   }
 }

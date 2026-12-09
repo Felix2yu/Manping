@@ -142,4 +142,19 @@ final class M3UserTests: XCTestCase, @unchecked Sendable {
     let finalRequests = await transport.requests
     XCTAssertEqual(finalRequests.count, 3)
   }
+
+  func testFollowWithGroupsSendsDeduplicatedTagIDsAndUnfollowOmitsThem() async throws {
+    let transport = M3UserTransport()
+    let service = try await m3UserService(transport)
+    let loaded = await service.authSnapshot()
+    let authorized = try await service.authorizeAppInteraction(expectedIdentity: loaded)
+    try await service.setFollowing(mid: 456, following: true, groupIDs: [7, 2, 7], expectedIdentity: authorized)
+    try await service.setFollowing(mid: 456, following: false, groupIDs: [7], expectedIdentity: authorized)
+    let requests = await transport.requests
+    XCTAssertEqual(requests.map { $0.url?.path }, ["/x/relation/modify", "/x/relation/modify"])
+    XCTAssertEqual(m3UserFields(requests[0])["tagids"], "2,7")
+    XCTAssertEqual(m3UserFields(requests[0])["act"], "1")
+    XCTAssertEqual(m3UserFields(requests[1])["act"], "2")
+    XCTAssertNil(m3UserFields(requests[1])["tagids"])
+  }
 }

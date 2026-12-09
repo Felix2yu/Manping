@@ -23,9 +23,9 @@
 | 用户空间 | ✅ | 实网只读资料与投稿通过；获赞/等级/VIP资料卡已补，结构fixture通过，新增字段待实网复验；关注写仅fixture；final-gaps-dark/space.png为fixture |
 | 关注/粉丝 | ✅ | 关注分组/粉丝实网只读通过；按原版UserCard底部为MID；465e0b2修千分位格式后待复验，写仅fixture；m3-fixture/following.png、followers.png |
 | 收藏夹 | ✅ | 追番收藏实网只读通过；其它文件夹/视频内容及多选批处理待验，写仅fixture；m3-fixture/favorites.png为fixture |
-| 稍后再看 | ✅ | 实网只读列表通过；多选删除/清空确认仅fixture；m3-fixture/later.png为fixture |
+| 稍后再看 | ✅ | 实网只读列表通过；多选删除/清空确认仅fixture；m3-fixture/later.png为fixture。2026-12-08新增分区/时长筛选与加入时间/时长排序（B站接口不支持，按已读行就地筛选并自动续读至整表读完，上限1000），工具栏为分区/时长/排序三个下拉、各自显示当前取值；卡片元数据行只留一个日期（右侧「N个月前加入」，投稿日期不再重复）。实网已核对994条：分区295、叠加时长170与服务端计数一致。2026-12-10新增「待看冷库」来源（同一 bili-history 连接，服务器需带冷库接口）：官方1000条上限之外由服务器按水位（980腾/900停）腾进台账，可补回/移出/置顶/标记已看完/标签备注/粘贴导入，全部走 `/api/watchlater/backlog/*`；旧服务器显示「升级服务器」而不是报错；10项模型单测通过，页面经真窗口截图核对，实网轮换待复验 |
 | 历史记录 | ✅ | 实网只读列表通过；其它分类/搜索待复验，删除/清空仅fixture；m3-fixture/history.png为fixture。2026-10-18补齐原版的观看进度上报（`/x/v2/history/report`，视频 type=3、番剧 type=4），请求字段由单测覆盖；自动化测试不写账号，实网写入待使用者观看后在历史页确认 |
-| 动态/评论互动 | 🚧 | 视频动态实网只读通过；综合/UP过滤及评论路径待复验，点赞/发送仅fixture+合并review；moment-video-dark.png / moment-all-dark.png / moment-comments-dark.png；inline emote按原版20pt附件/24pt行高接ImageCache，fixture通过，新增布局待实网复验 |
+| 动态/评论互动 | 🚧 | 视频动态实网只读通过；综合/UP过滤及评论路径待复验，点赞/发送仅fixture+合并review；2026-12-08动态卡片右键新增「加入稍后再看」（仅带投稿的动态，走 CardActions.addViewLater 同一路径）；moment-video-dark.png / moment-all-dark.png / moment-comments-dark.png；inline emote按原版20pt附件/24pt行高接ImageCache，fixture通过，新增布局待实网复验 |
 | PGC详情/播放 | 🚧 | 公开ep837204实网只读有画面及弹幕；pgc-player-dark.png / pgc-info-dark.png为fixture；EOF/付费地区待验；追番/追剧、点赞/投币/收藏/三连已接App签名接口、expectedIdentity/CSRF与UI迟到结果隔离，7项fixture+合并review通过；未真实写；信息区按固定XAML移除无有效入口的warning/extra，正文28pt行高，final-gaps-dark/pgc.png为fixture，视觉待实网复验；弹幕发送仅fixture、下载待验 |
 | 动漫时间线/索引 | ✅ | 实网索引原报Invalid PGC index list：68c32e3修page0→1，2026-10-14集中实网复验app内索引正常；timeline type2/3合并13天26条无丢失，10-13接口仅1条；0dcb829优先停更pub_index_show；真实结构fixture通过 |
 | 影视电影/电视剧/纪录片 | ✅ | 原实网三类均Invalid PGC index list；68c32e3修首page1，2026-10-14集中实网复验app内电影列表正常；cinema-dark.png / cinema-tv-dark.png / cinema-documentary-dark.png为fixture |

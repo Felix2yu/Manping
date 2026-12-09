@@ -174,6 +174,10 @@ import SwiftUI
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
     keyboardRouter.install()
+    ActivationClickGate.install { [weak self] window in
+      guard let self else { return false }
+      return self.model.contentWindows.contains { $0 === window }
+    }
     // Performance diagnostics run as an accessory (no Dock icon, never activated by launch) so they do
     // not take focus or keystrokes from the user's frontmost app. `.prohibited` stops the display
     // link from driving the window at all, so it cannot be used here.
@@ -285,7 +289,7 @@ import SwiftUI
         if ["--ui-playback-report", "--ui-report-seconds", "--ui-report-actions"].contains(args[index]), index + 1 < args.count {
           index += 2; continue
         }
-        if ["--ui-cdn-panel", "--ui-danmaku-panel", "--ui-danmaku-shield", "--ui-more-menu", "--ui-danmaku-send"].contains(args[index]) { index += 1; continue }
+        if ["--ui-cdn-panel", "--ui-danmaku-panel", "--ui-danmaku-shield", "--ui-more-menu", "--ui-danmaku-send", "--ui-later-backlog"].contains(args[index]) { index += 1; continue }
         if args[index] == "--ui-seek-preview", index + 1 < args.count { index += 2; continue }
         // Playback stage screenshot checks (PlayerStageDebug).
         if args[index] == "--ui-player-placement", index + 1 < args.count { index += 2; continue }
@@ -1307,7 +1311,9 @@ import SwiftUI
   func windowDidExitFullScreen(_ notification: Notification) { fullScreen.didExit() }
   func windowDidFailToEnterFullScreen(_ window: NSWindow) { fullScreen.didFailToEnter() }
   func windowDidFailToExitFullScreen(_ window: NSWindow) { fullScreen.didFailToExit() }
-  func applicationWillTerminate(_ notification: Notification) { keyboardRouter.shutdown(); model.shutdown() }
+  func applicationWillTerminate(_ notification: Notification) {
+    keyboardRouter.shutdown(); ActivationClickGate.shutdown(); model.shutdown()
+  }
   func windowWillClose(_ notification: Notification) {
     // The settings window belongs to this one; closing the main window quits.
     SettingsWindowController.shared.close()

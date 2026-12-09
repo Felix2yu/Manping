@@ -31,6 +31,25 @@ final class WatchHistoryTests: XCTestCase {
     XCTAssertEqual(unseen.fraction, 0)
   }
 
+  func testViewedNeedsHalfTheVideoOrCompletion() {
+    func record(progress: Int, duration: Int = 100, finished: Bool = false,
+      watched: Bool = true) -> WatchRecord {
+      WatchRecord(bvid: "BV-viewed", watched: watched, progress: progress, duration: duration,
+        finished: finished, viewAt: 1)
+    }
+    // One second of a long video only creates a progress record; it is not 已看.
+    XCTAssertFalse(record(progress: 1, duration: 3600).isViewed)
+    XCTAssertFalse(record(progress: 9, duration: 100).isViewed)
+    // Half or more, and completion, count as viewed.
+    XCTAssertTrue(record(progress: 50, duration: 100).isViewed)
+    XCTAssertTrue(record(progress: 80, duration: 100).isViewed)
+    XCTAssertTrue(record(progress: 100, duration: 100, finished: true).isViewed)
+    // No progress or no record never counts.
+    XCTAssertFalse(record(progress: 0).isViewed)
+    XCTAssertFalse(record(progress: 80, watched: false).isViewed)
+    XCTAssertFalse(record(progress: 90, duration: 0).isViewed)
+  }
+
   func testServerPreferenceAcceptsPartialInput() {
     var settings = MacSettings()
     XCTAssertTrue(settings.set(.historyServer, .text("http://192."), capabilities: [.historyServer]))

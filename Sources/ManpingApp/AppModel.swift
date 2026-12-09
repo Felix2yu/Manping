@@ -405,6 +405,17 @@ import WebKit
   private var clientHistoryStorage: ClientHistoryService?
   var clientHistory: ClientHistoryService {
     if let clientHistoryStorage { return clientHistoryStorage }
+    #if DEBUG
+      // `--ui-later-backlog` answers the 冷库 channel itself; a layout probe must never
+      // point at a real bili-history server (or need one running).
+      if DebugUIFixtures.laterBacklog {
+        let service = ClientHistoryService(
+          baseURL: "https://fixture.invalid", token: "",
+          transport: { try await DebugUIFixtures.laterBacklogResponse($0) })
+        clientHistoryStorage = service
+        return service
+      }
+    #endif
     let service = ClientHistoryService(
       baseURL: appSettings.text(.historyServer), token: BiliHistoryConfig.readToken())
     clientHistoryStorage = service
@@ -413,7 +424,12 @@ import WebKit
   /// True when 归档 may be offered at all. The same switch that allows the cover
   /// marks also allows the archive reads, so turning bili-history off really off
   /// stops every request to that server.
-  var hasArchiveServer: Bool { appSettings.bool(.historySync) && clientHistory.isConfigured }
+  var hasArchiveServer: Bool {
+    #if DEBUG
+      if DebugUIFixtures.laterBacklog { return true }
+    #endif
+    return appSettings.bool(.historySync) && clientHistory.isConfigured
+  }
 
   /// One page of the account's own history: bili-history only crawls hourly, this fills the gap.
   private func officialWatchRecords() async -> [String: WatchRecord] {
@@ -1593,6 +1609,11 @@ import WebKit
   /// window or the standalone window already owns the picture, a plain click keeps it there: the
   /// choice is applied once, for this open, and later items (next part, playlist, related) stay
   /// where the picture is.
+  /// A click that only activates a background window (typically returning from the standalone
+  /// player) must not start playback too. `ActivationClickGate` decides from the mouse-down; this
+  /// reads and consumes that one-shot decision. Programmatic opens have no pending decision.
+  private func allowPlaybackFromClick() -> Bool { ActivationClickGate.allowsPlay() }
+
   func open(_ video: Video) { open(video, mode: nil) }
   func open(_ video: Video, startAt: Double, part: Int? = nil, mode: MacOpenMode? = nil) {
     open(video, startAt: startAt, part: part, mode: mode, useHistory: false)
@@ -1601,6 +1622,9 @@ import WebKit
     _ video: Video, startAt: Double, part: Int? = nil, mode: MacOpenMode? = nil,
     useHistory: Bool
   ) {
+    // A click that only activates a background window must not also start the video under the
+    // pointer. See ActivationClickGate; keyboard, context-menu and automatic opens are unaffected.
+    guard allowPlaybackFromClick() else { return }
     let placement = mode.map { OpenPlacement(mode: $0) } ?? defaultOpenPlacement
     startVideo(video, preservingQueue: false, part: part, startAt: startAt, useHistory: useHistory,
       detachedFromStart: placement.mode == .detached)
@@ -1631,6 +1655,7 @@ import WebKit
   /// Opens an episode or a season; its first load applies 设置 › 打开视频时 (no entry offers
   /// another place for episodes).
   func openPGC(_ selection: PGCSelection) {
+    guard allowPlaybackFromClick() else { return }
     noteNavigation()
     closePlayer()
     pendingOpenMode = defaultOpenPlacement
@@ -1759,6 +1784,7 @@ import WebKit
   /// is where it plays this time (a card's 小窗播放); without one it plays in the main window.
   func openLive(_ roomID: Int64) { openLive(roomID, mode: nil) }
   func openLive(_ roomID: Int64, mode: MacOpenMode?) {
+    guard allowPlaybackFromClick() else { return }
     noteNavigation()
     guard roomID > 0 else { return }
     closePlayer()

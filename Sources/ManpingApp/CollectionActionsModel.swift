@@ -37,6 +37,8 @@ import SwiftUI
   @Published private(set) var isSelecting = false
   @Published private(set) var identityVersion = 0
   @Published private(set) var actionContextGeneration = UUID()
+  /// 分区 / 时长 / 排序 applied to what the page has read; the account's endpoint cannot do it.
+  @Published var criteria = CollectionCriteria()
   private(set) var loadedIdentity: AuthSnapshot?
   let page: Page
   private let service: BiliService
@@ -68,6 +70,7 @@ import SwiftUI
           self.loadedIdentity = nil; self.hasMore = false; self.hasMoreFolders = false
           self.section = .anime; self.status = 2; self.error = nil; self.actionError = nil
           self.selectedIDs = []; self.isSelecting = false; self.identityVersion += 1
+          self.criteria = CollectionCriteria()
           if self.active { await self.refresh() }
         }
       }
@@ -93,7 +96,19 @@ import SwiftUI
   var loadedVideos: [Video] {
     entries.compactMap { if case .video(let video) = $0.destination { video } else { nil } }
   }
-  var removableSelected: [LibraryEntry] { entries.filter { selectedIDs.contains($0.id) && removable($0) } }
+  /// The rows the page shows: the loaded list under the current 分区 / 时长 / 排序.
+  var visibleEntries: [LibraryEntry] { criteria.apply(to: entries) }
+  var partitions: [CollectionPartition] { CollectionCriteria.partitions(in: entries) }
+  /// A condition can only match what has been read, so the pages keep coming while one is on,
+  /// up to the same ceiling 全部播放 stops at.
+  var autoLoadsForCriteria: Bool {
+    !criteria.isEmpty && hasMore && entries.count < PlaylistCollector.defaultLimit
+  }
+  var removableSelected: [LibraryEntry] { visibleEntries.filter { selectedIDs.contains($0.id) && removable($0) } }
+  var visibleVideos: [Video] {
+    visibleEntries.compactMap { if case .video(let video) = $0.destination { video } else { nil } }
+  }
+  var visibleSelectedCount: Int { visibleEntries.filter { selectedIDs.contains($0.id) }.count }
   func removable(_ entry: LibraryEntry) -> Bool {
     guard canRemove else { return false }
     if isPGC { return seasonID(entry) != nil }
@@ -226,6 +241,27 @@ import SwiftUI
     }
   }
   func dismissPlayAllNotice() { playAllNoticeStorage = nil }
+  /// Plays what the 分区 / 时长 conditions leave on screen, in the order they are shown. It adds
+  /// no read of its own: while the list is still coming in, the queue is what has been read and
+  /// the player says so.
+  func playVisible(_ play: @escaping PlayHandler) {
+    guard active, playAllProgress == nil, playAllTask == nil, !isMutating,
+      let identity = loadedIdentity, let context = currentPlaylistContext else { return }
+    let videos = visibleVideos
+    resetPlayAll()
+    guard !videos.isEmpty else {
+      playAllNoticeStorage = PlayAllNotice(message: "这个筛选条件下没有可以播放的视频。",
+        videos: [], identity: identity, context: context)
+      return
+    }
+    let revision = playAllGeneration
+    let notice = hasMore ? "列表还没读完，只播放了读到的 \(entries.count) / \(total) 个。" : nil
+    let handoff = makeHandoff(videos, identity: identity, context: context, revision: revision, notice: notice)
+    playAllTask = Task { @MainActor [weak self] in
+      _ = await play(handoff)
+      self?.finishPlayAll(revision)
+    }
+  }
   /// The hand-off of a list read as `revision` from `context`: still current only while that
   /// read was not replaced or cancelled, the page is shown and it still shows that list.
   private func makeHandoff(_ videos: [Video], identity: AuthSnapshot, context: PlaylistContext,
@@ -266,7 +302,7 @@ import SwiftUI
   }
   func selectAllLoaded() {
     guard !isMutating else { return }
-    let ids = Set(entries.filter(removable).map(\.id))
+    let ids = Set(visibleEntries.filter(removable).map(\.id))
     selectedIDs = selectedIDs == ids ? [] : ids
   }
   func dismissActionError() { actionError = nil }
@@ -336,6 +372,7 @@ import SwiftUI
     pendingReadIdentity = nil
     isLoading = false
     entries = []; selectedIDs = []; isSelecting = false; total = 0; error = nil; actionError = nil
+    criteria = CollectionCriteria()
     nextPage = 1; hasMore = true
     await loadNext()
   }

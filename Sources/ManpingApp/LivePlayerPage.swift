@@ -104,15 +104,21 @@ struct LivePlayerPage: View {
       },
       composeDanmaku: { interaction.requestCompose() })
   }
+  /// The current tab's key collapses the column; another tab's key opens the column on that tab.
   private func selectShortcutTab(_ target: Tab) {
     if model.playbackDetached {
       // The standalone window shows the column only while asked for; full screen stays pure.
       guard !model.playbackWindowFullScreen else { return }
+      if tab == target, model.detachedPanelShown {
+        model.detachedPanelShown = false
+        return
+      }
       model.detachedPanelShown = true
     } else {
+      if tab == target, !sidebarHidden { sidebarHidden = true; return }
       sidebarHidden = false
     }
-    tab = tab == target ? (target == .chat ? .info : .chat) : target
+    tab = target
     updateComposerVisibility()
   }
   /// 独立窗口: the column shows while `detachedPanelShown`; elsewhere the toolbar's state rules.

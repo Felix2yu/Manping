@@ -217,20 +217,21 @@ struct VideoDetailPage: View {
       triple: { showingTriple = true },
       composeDanmaku: { composeShown = true; chrome.activity() })
   }
+  /// The current tab's key collapses the column; another tab's key opens the column on that tab.
   private func selectShortcutSection(_ target: Section) {
     if model.playbackDetached {
       // The standalone window shows the column only while asked for; full screen stays pure.
       guard !model.playbackWindowFullScreen else { return }
-      if target == .info, section == .info, model.detachedPanelShown {
+      if section == target, model.detachedPanelShown {
         model.detachedPanelShown = false
         return
       }
       model.detachedPanelShown = true
     } else {
-      if target == .info, section == .info, !sidebarHidden { sidebarHidden = true; return }
+      if section == target, !sidebarHidden { sidebarHidden = true; return }
       sidebarHidden = false
     }
-    section = section == target ? .info : target
+    section = target
     userPickedSection = true
     chrome.activity()
   }

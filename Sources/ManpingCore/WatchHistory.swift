@@ -26,6 +26,20 @@ public struct WatchRecord: Codable, Equatable, Sendable {
     guard duration > 0, progress > 0 else { return 0 }
     return min(1, Double(progress) / Double(duration))
   }
+
+  /// How much of a video must be seen before a cover earns the 已看 marker. Half is enough:
+  /// a one-second play must not grey out a cover or claim the video was watched.
+  public static let viewedFractionThreshold = 0.5
+
+  /// Whether the video was meaningfully watched. Raw `watched` only means a progress record
+  /// exists (a single heartbeat already sets it), so it still drives the resume bar — but the
+  /// 已看 badge and the muted cover use this stronger signal: finished or at least half seen.
+  public var isViewed: Bool {
+    guard watched else { return false }
+    if finished { return true }
+    guard duration > 0, progress > 0 else { return false }
+    return fraction >= Self.viewedFractionThreshold
+  }
 }
 
 /// Shared configuration plumbing for the external history service. The URL is a

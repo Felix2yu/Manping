@@ -28,9 +28,18 @@ private actor RelationTestTransport: AuthTransport {
   private(set) var requests: [URLRequest] = []
   func send(_ request: URLRequest) async throws -> AuthHTTPResponse {
     requests.append(request)
-    return AuthHTTPResponse(body: Data(#"{"code":0,"data":{"attribute":2}}"#.utf8),
+    let body = request.url?.path == "/x/relation/tags"
+      ? #"{"code":0,"data":[{"tagid":0,"name":"默认分组","count":1},{"tagid":5,"name":"技术","count":2}]}"#
+      : #"{"code":0,"data":{"attribute":2}}"#
+    return AuthHTTPResponse(body: Data(body.utf8),
       response: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
   }
+}
+
+private func relationFields(_ request: URLRequest) -> [String: String] {
+  let text = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
+  let components = URLComponents(string: "https://fixture.invalid/?\(text)")
+  return Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
 }
 
 @MainActor final class UserRelationsModelTests: XCTestCase {
@@ -71,5 +80,25 @@ private actor RelationTestTransport: AuthTransport {
     requests = await transport.requests
     XCTAssertEqual(requests.map { $0.url?.path }, ["/x/relation", "/x/relation/modify"])
     XCTAssertEqual(model.relations[42], .unfollowed)
+  }
+
+  func testFollowWithGroupsKeepsExistingFollowAndSendsTagIDs() async throws {
+    let transport = RelationTestTransport()
+    let model = UserRelationsModel(service: try await service(transport, authenticated: true))
+    defer { model.cancel() }
+    await model.load(mid: 42)
+    XCTAssertEqual(model.relations[42], .following)
+
+    await model.loadGroups()
+    XCTAssertEqual(model.groups.map(\.title), ["默认分组", "技术"])
+
+    await model.follow(mid: 42, groupIDs: [5]) { }
+    XCTAssertEqual(model.relations[42], .following)
+    let requests = await transport.requests
+    let modify = try XCTUnwrap(requests.first { $0.url?.path == "/x/relation/modify" })
+    let fields = relationFields(modify)
+    XCTAssertEqual(fields["act"], "1")
+    XCTAssertEqual(fields["tagids"], "5")
+    XCTAssertEqual(fields["fid"], "42")
   }
 }

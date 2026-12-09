@@ -51,7 +51,7 @@ private actor CollectionTransport: AuthTransport {
       body = try JSONSerialization.data(withJSONObject: ["code": 0,
         "data": ["list": [folder], "count": 21, "has_more": pn != "2"]])
     } else if url.path == "/x/v2/history/toview" {
-      body = Data(#"{"code":0,"data":{"list":[{"aid":3,"title":"Later fixture","add_at":1700000000,"owner":{"mid":123,"name":"Fixture","face":"https://fixture.invalid/avatar"}}],"count":41}}"#.utf8)
+      body = Data(#"{"code":0,"data":{"list":[{"aid":3,"title":"Later fixture","tid":228,"tname":"人文历史","duration":1234,"add_at":1700000000,"owner":{"mid":123,"name":"Fixture","face":"https://fixture.invalid/avatar"}}],"count":41}}"#.utf8)
     } else if url.path == "/x/v3/fav/resource/list" {
       body = Data(#"{"code":0,"data":{"medias":[{"id":8,"type":2,"title":"Favorite fixture","fav_time":1700000000,"upper":{"mid":123,"name":"Fixture","face":"https://fixture.invalid/avatar"}}],"has_more":true,"info":{"media_count":21}}}"#.utf8)
     } else {
@@ -92,10 +92,17 @@ final class M3CollectionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(favorite.hasMore); XCTAssertEqual(favorite.total, 21)
     for entry in [try XCTUnwrap(later.items.first), try XCTUnwrap(favorite.items.first)] {
       guard case .video(let video) = entry.destination else { return XCTFail("Expected video") }
-      XCTAssertTrue(video.subtitle?.hasSuffix(" 加入") == true)
+      XCTAssertEqual(entry.addedAt, 1_700_000_000)
+      // The list keeps the stamp only; the card says it, so no second date crowds the line.
+      XCTAssertNil(video.subtitle)
       XCTAssertEqual(video.avatar?.absoluteString, "https://fixture.invalid/avatar")
       XCTAssertEqual(video.authorID, 123)
     }
+    guard case .video(let laterVideo) = try XCTUnwrap(later.items.first).destination else {
+      return XCTFail("Expected video")
+    }
+    XCTAssertEqual(laterVideo.partitionName, "人文历史")
+    XCTAssertEqual(laterVideo.duration, 1234)
     let requests = await transport.requests
     XCTAssertEqual(collectionFields(requests[0])["pn"], "1")
     XCTAssertEqual(collectionFields(requests[0])["ps"], "40")

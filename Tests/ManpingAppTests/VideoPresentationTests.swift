@@ -26,6 +26,13 @@ import XCTest
     XCTAssertNil(CardActions.webURL(Video(bvid: "", title: "视频")))
   }
 
+  func testCollectionCardSaysTheAddedTimeWithoutASecondDate() {
+    let longAgo = Int64(Date().timeIntervalSince1970 - 200 * 86_400)
+    let text = VideoCard.addedText(longAgo)
+    XCTAssertTrue(text.hasSuffix("加入"), text)
+    XCTAssertFalse(text.contains("-"), "加入时间不该再给一个绝对日期：\(text)")
+  }
+
   func testVideoCardEqualityFollowsTheVideoNotRebuiltClosures() {
     let video = Video(bvid: "BV1sample001", title: "视频")
     // 每次 body 都会重新创建 action 闭包；相等性只看视频，滚动/分页时才能复用已渲染卡片。
@@ -51,12 +58,21 @@ import XCTest
     XCTAssertEqual(MomentVideoCard.title(for: untitled), "视频")
   }
 
-  private func dynamic(text: String, title: String) throws -> RPCDynamic {
+  func testDynamicVideoCoverUsesTheSamePlayCountAsOtherVideoLists() throws {
+    let item = try dynamic(text: "", title: "投稿视频", views: 123_456)
+    XCTAssertEqual(MomentVideoCard.playText(for: item), "12.3万")
+  }
+
+  func testDynamicVideoWithoutViewsHasNoPlayBadge() throws {
+    XCTAssertNil(MomentVideoCard.playText(for: try dynamic(text: "", title: "投稿视频", views: 0)))
+  }
+
+  private func dynamic(text: String, title: String, views: Int = 10) throws -> RPCDynamic {
     let json = """
     {"id":"dynamic-1","timeLabel":"","text":\(jsonString(text)),"emotes":[],"likes":0,
     "replies":0,"reposts":0,"liked":false,"commentTargetType":1,"commentTargetID":"1",
     "content":{"video":{"_0":{"aid":123,"bvid":"BV1sample001","cid":456,"title":\(jsonString(title)),
-    "duration":60,"views":10,"uri":""}}}}
+    "duration":60,"views":\(views),"uri":""}}}}
     """
     return try JSONDecoder().decode(RPCDynamic.self, from: Data(json.utf8))
   }

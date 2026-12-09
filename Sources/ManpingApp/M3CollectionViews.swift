@@ -32,9 +32,56 @@ struct M3PlayAllButton: View {
   let action: () -> Void
   var body: some View {
     let loading = collection.playAllProgress
-    M3CollectionButton(title: loading.map { "正在读取列表（\($0)）…" } ?? "全部播放",
+    let filtering = !collection.criteria.isEmpty
+    let matches = collection.visibleVideos
+    M3CollectionButton(title: loading.map { "正在读取列表（\($0)）…" }
+        ?? (filtering ? "播放匹配的 \(matches.count) 个" : "全部播放"),
       icon: loading == nil ? "play" : "hourglass", toolbar: true, action: action)
-      .disabled(loading != nil || collection.loadedVideos.isEmpty || collection.isMutating)
+      .disabled(loading != nil || (filtering ? matches : collection.loadedVideos).isEmpty || collection.isMutating)
+  }
+}
+
+/// 分区 / 时长 / 排序 as three pull-downs, each naming its own choice, because one menu hid
+/// what was actually on. Bilibili's own list accepts none of it, so these work on the rows the
+/// page has read and keep reading while a condition is on.
+struct M3CollectionFilterMenus: View {
+  @ObservedObject var collection: CollectionActionsModel
+  private var criteria: Binding<CollectionCriteria> {
+    Binding(get: { collection.criteria }, set: { collection.criteria = $0 })
+  }
+  private var locked: Bool { collection.entries.isEmpty || collection.isMutating }
+  var body: some View {
+    Menu {
+      Picker("分区", selection: criteria.partition) {
+        Text("全部分区").tag("")
+        ForEach(collection.partitions) { partition in
+          Text("\(partition.name)（\(partition.count)）").tag(partition.name)
+        }
+      }.pickerStyle(.inline)
+    } label: {
+      MenuLabel(title: collection.criteria.partition.isEmpty ? "分区" : collection.criteria.partition)
+    }.appMenuStyle(toolbar: true).disabled(locked)
+      .help(collection.criteria.partition.isEmpty ? "按已读取的投稿分区筛选" : "已选分区：\(collection.criteria.partition)")
+    Menu {
+      Picker("视频时长", selection: criteria.duration) {
+        ForEach(ArchiveDurationFilter.allCases) { duration in
+          Text(duration.title).tag(duration)
+        }
+      }.pickerStyle(.inline)
+    } label: {
+      MenuLabel(title: collection.criteria.duration == .all ? "时长" : collection.criteria.duration.title)
+    }.appMenuStyle(toolbar: true).disabled(locked)
+      .help(collection.criteria.duration == .all ? "按视频时长区间筛选" : "已选时长：\(collection.criteria.duration.title)")
+    Menu {
+      Picker("排序", selection: criteria.sort) {
+        ForEach(CollectionSort.allCases) { sort in
+          Text(sort.title).tag(sort)
+        }
+      }.pickerStyle(.inline)
+    } label: {
+      MenuLabel(title: collection.criteria.isDefaultOrder ? "排序" : collection.criteria.sort.toolbarTitle)
+    }.appMenuStyle(toolbar: true).disabled(locked)
+      .help(collection.criteria.isDefaultOrder ? "按加入时间或视频时长排序" : "当前排序：\(collection.criteria.sort.title)")
   }
 }
 
@@ -129,27 +176,37 @@ struct M3CollectionResults: View {
       if collection.isSelecting {
         HStack(spacing: 12) {
           M3CollectionButton(title: "全选当前列表", icon: "checkmark.square") { collection.selectAllLoaded() }
-          Text("已选 \(collection.selectedIDs.count) 项").font(Theme.Font.caption)
+          Text("已选 \(collection.visibleSelectedCount) 项").font(Theme.Font.caption)
           Spacer()
         }.padding(.horizontal, 16).padding(.vertical, 8).background(Theme.selectedFill(scheme).opacity(0.5))
       }
-      if collection.entries.isEmpty {
-        if collection.isLoading {
-          PageStateView(.loading, title: "正在加载\(collection.title)…")
-        } else {
-          PageStateView(collection.error == nil ? .empty : .error, title: collection.error == nil ? emptyTitle : "没能加载\(collection.title)",
-            message: collection.error ?? "添加的视频会出现在这里。",
-            icon: collection.error == nil ? "tray" : (errorRequiresLogin(collection.error) ? "person.crop.circle.badge.exclamationmark" : "wifi.exclamationmark"),
-            actionTitle: collection.error == nil ? "刷新" : (errorRequiresLogin(collection.error) ? "去登录" : "重试")) {
-            if collection.error != nil, errorRequiresLogin(collection.error) { model.showingLogin = true }
-            else { Task { await collection.refresh() } }
+      if collection.visibleEntries.isEmpty {
+        if collection.isLoading, !collection.entries.isEmpty {
+          PageStateView(.loading, title: "正在按条件读取\(collection.title)…")
+        } else if collection.entries.isEmpty {
+          if collection.isLoading {
+            PageStateView(.loading, title: "正在加载\(collection.title)…")
+          } else {
+            PageStateView(collection.error == nil ? .empty : .error, title: collection.error == nil ? emptyTitle : "没能加载\(collection.title)",
+              message: collection.error ?? "添加的视频会出现在这里。",
+              icon: collection.error == nil ? "tray" : (errorRequiresLogin(collection.error) ? "person.crop.circle.badge.exclamationmark" : "wifi.exclamationmark"),
+              actionTitle: collection.error == nil ? "刷新" : (errorRequiresLogin(collection.error) ? "去登录" : "重试")) {
+              if collection.error != nil, errorRequiresLogin(collection.error) { model.showingLogin = true }
+              else { Task { await collection.refresh() } }
+            }
           }
+        } else {
+          PageStateView(title: "没有找到匹配的\(collection.title)",
+            message: "换个分区或时长条件试试。",
+            icon: "line.3.horizontal.decrease", actionTitle: "清除筛选") {
+              collection.criteria = CollectionCriteria()
+            }
         }
       } else {
         ScrollView {
           LazyVGrid(columns: [GridItem(.adaptive(minimum: collection.isPGC ? 148 : Theme.gridMinimum),
             spacing: Theme.gridSpacing)], spacing: collection.isPGC ? 24 : Theme.gridSpacing) {
-            ForEach(collection.entries) { entry in
+            ForEach(collection.visibleEntries) { entry in
               card(entry)
             }
           }.cardGridContent().padding(Theme.gridPadding).performanceScrollTarget(target: performanceTarget)
@@ -162,7 +219,15 @@ struct M3CollectionResults: View {
               }.buttonStyle(AppButtonStyle(size: .small))
             }.padding(16)
           } else if collection.hasMore {
-            LoadMoreFooter(isLoading: collection.isLoading, autoLoad: false) { Task { await collection.loadNext() } }
+            VStack(spacing: 4) {
+              if collection.autoLoadsForCriteria {
+                Text("正在读完整个列表以找全匹配（已读 \(collection.entries.count) / \(collection.total)）")
+                  .font(Theme.Font.caption).foregroundStyle(Theme.tertiaryText(scheme))
+              }
+              LoadMoreFooter(isLoading: collection.isLoading, autoLoad: collection.autoLoadsForCriteria) {
+                Task { await collection.loadNext() }
+              }
+            }
           }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).cardGrid()
           .performanceScrollProbe(page: performanceTarget)
@@ -202,7 +267,7 @@ struct M3CollectionResults: View {
     }.opacity(collection.isSelecting && !collection.selectedIDs.contains(entry.id) ? 0.82 : 1)
   }
   private func videoCard(_ video: Video, entry: LibraryEntry) -> some View {
-    VideoCard(video: video) { activate(entry) }
+    VideoCard(video: video, action: { activate(entry) }, dateText: entry.addedAt.map(VideoCard.addedText))
       .equatable()
       .overlay(alignment: .topLeading) {
         if !collection.isSelecting, let mid = video.authorID, mid > 0 {

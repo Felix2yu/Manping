@@ -84,12 +84,9 @@ extension BiliService {
     guard (1...1_000_000).contains(page) else { throw BiliError.invalidResponse("Invalid collection page") }
   }
   private static func collectionVideo(_ item: [String: Any], addedKey: String) throws -> LibraryEntry {
-    var normalized = item
-    if let timestamp = JSONValue.int64(item[addedKey]), timestamp > 0 {
-      let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
-      formatter.dateFormat = "yyyy-MM-dd"
-      normalized["subtitle"] = formatter.string(from: Date(timeIntervalSince1970: Double(timestamp))) + " 加入"
-    }
-    return .video(try libraryVideo(normalized))
+    // Only the stamp travels: the card decides how to say it, and a second `yyyy-MM-dd` in the
+    // same line as the 投稿日期 reads as that date twice.
+    let addedAt = JSONValue.int64(item[addedKey]).flatMap { $0 > 0 ? $0 : nil }
+    return .video(try libraryVideo(item), addedAt: addedAt)
   }
 }

@@ -22,11 +22,21 @@ enum MomentVideoGridMetrics {
   }
 }
 
+/// 动态页所有带封面的投稿视频共用的封面：视频网格与综合动态里的内嵌卡片都走这里。
+/// 播放数、时长与已看状态由 `VideoCover` 统一呈现，字段只从 `MomentMedia` 映射一次。
+private struct MomentVideoCover: View {
+  let media: MomentMedia
+  var compact = false
+  var body: some View {
+    VideoCover(url: media.cover, duration: media.duration.map(Int.init),
+      viewsText: media.playText, bvid: media.bvid, watchedCompact: compact)
+  }
+}
+
 struct MomentVideoCard: View {
   let item: RPCDynamic
   @ObservedObject var feed: MomentFeedModel
   @ObservedObject var model: AppModel
-  let showComments: () -> Void
   @Environment(\.colorScheme) private var scheme
   private var media: MomentMedia? { MomentMedia.find(item.content) }
   private var usesDescriptionAsTitle: Bool {
@@ -40,11 +50,13 @@ struct MomentVideoCard: View {
     let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
     return text.isEmpty ? "视频" : text
   }
+  /// 动态投稿卡片封面上的播放数，供映射测试与共用封面校验使用。
+  static func playText(for item: RPCDynamic) -> String? { MomentMedia.find(item.content)?.playText }
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let media {
         Button { media.open(model: model) } label: {
-          VideoCover(url: media.cover, duration: media.duration.map(Int.init), views: media.views, bvid: media.bvid)
+          MomentVideoCover(media: media)
         }.buttonStyle(CardPressStyle())
         HStack(alignment: .top, spacing: 4) {
           Button { media.open(model: model) } label: {
@@ -56,7 +68,7 @@ struct MomentVideoCard: View {
       } else if !item.text.isEmpty {
         MomentDescriptionButton(text: item.text, emotes: item.emotes)
       }
-      MomentVideoMetadata(item: item, feed: feed, model: model, showComments: showComments)
+      MomentVideoMetadata(item: item, feed: feed, model: model)
     }.padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
       .foregroundStyle(Theme.text(scheme)).cardSurface(scheme)
       .contextMenu { MomentMenu(item: item, model: model) }
@@ -122,7 +134,6 @@ private struct MomentVideoMetadata: View {
   let item: RPCDynamic
   let feed: MomentFeedModel
   let model: AppModel
-  let showComments: () -> Void
   var body: some View {
     HStack(spacing: 6) {
       MomentAuthor(item: item, model: model, compact: true)
@@ -132,12 +143,6 @@ private struct MomentVideoMetadata: View {
       }.buttonStyle(ChromeButtonStyle(selected: feed.isLiked(item), icon: true, capsule: true))
         .frame(width: 26, height: 26).disabled(!feed.canLike(item)).help("点赞")
         .accessibilityLabel(feed.isLiked(item) ? "取消点赞" : "点赞")
-      Button(action: showComments) {
-        Image(systemName: "bubble.right").font(.system(size: 11))
-          .frame(width: 26, height: 26)
-      }.buttonStyle(ChromeButtonStyle(icon: true, capsule: true))
-        .disabled(M4CommentTarget(dynamic: item) == nil).help("评论")
-        .accessibilityLabel("查看评论")
     }
   }
 }
@@ -189,8 +194,14 @@ private enum MomentMedia {
   var cover: URL? { switch self { case .video(let video): video.cover; case .episode(let episode): episode.cover } }
   var duration: Int64? { if case .video(let video) = self { return Int64(video.duration) }; return nil }
   var views: Int? { if case .video(let video) = self { return video.views }; return nil }
+  /// 与推荐、空间等投稿列表共用 VideoCover.count 的播放数口径；PGC 剧集没有播放数字段。
+  var playText: String? {
+    guard let views, views > 0 else { return nil }
+    return VideoCover.count(views)
+  }
   /// PGC episodes have no bvid, so bili-history only tracks ordinary videos here.
   var bvid: String? { if case .video(let video) = self { return video.bvid }; return nil }
+  var video: Video? { if case .video(let video) = self { return video }; return nil }
   @MainActor func open(model: AppModel) {
     switch self {
     case .video(let video): model.open(video)
@@ -205,7 +216,6 @@ private struct MomentContent: View {
   let content: RPCDynamicContent
   let model: AppModel
   @Environment(\.colorScheme) private var scheme
-  @Environment(\.watchHistory) private var watchHistory
   var body: some View { rendered(content, depth: 0) }
   // Type erasure bounds recursive forwards without recursively expanding the SwiftUI body type.
   private func rendered(_ content: RPCDynamicContent, depth: Int) -> AnyView {
@@ -215,17 +225,8 @@ private struct MomentContent: View {
       guard let media = MomentMedia.find(content) else { return AnyView(EmptyView()) }
       return AnyView(Button { media.open(model: model) } label: {
         HStack(spacing: 12) {
-          CachedImage(url: media.cover).frame(width: 160, height: 90).clipped()
-            .overlay(alignment: .bottomLeading) {
-              if let watchHistory, let bvid = media.bvid { WatchedBadge(store: watchHistory, bvid: bvid, compact: true) }
-            }
-            .overlay(alignment: .bottom) {
-              if let watchHistory, let bvid = media.bvid { WatchProgressBar(store: watchHistory, bvid: bvid) }
-            }
-            .onAppear { if let bvid = media.bvid { watchHistory?.request(bvid) } }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+          MomentVideoCover(media: media, compact: true).frame(width: 160)
           Text(media.title).font(Theme.Font.body).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-          Image(systemName: "play.circle").font(.system(size: 22)).foregroundStyle(Theme.secondaryText(scheme))
         }.padding(8).background(Theme.fill(scheme)).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
       }.buttonStyle(CardPressStyle()))
     case .images(let images): return AnyView(MomentImages(images: images))
@@ -305,11 +306,24 @@ private struct MomentImageGallery: View {
   }
 }
 
-/// 拷贝链接 / 在浏览器中打开 — 进入 UP 主空间.
+/// 加入稍后再看 — 拷贝链接 / 在浏览器中打开 — 进入 UP 主空间.
 private struct MomentMenu: View {
   let item: RPCDynamic
   let model: AppModel
+  @Environment(\.cardActions) private var actions
+  @Environment(\.viewLaterActions) private var viewLater
   var body: some View {
+    // 稍后再看 only takes a submission; a forwarded or PGC-only 动态 keeps the link items alone.
+    if let video = MomentMedia.find(item.content)?.video, let aid = video.aid, aid > 0, let actions {
+      Button { actions.addViewLater(video) } label: {
+        Label("加入稍后再看", systemImage: "clock")
+      }.disabled(viewLater?.isBusy(aid) == true)
+      if let viewLater, let error = viewLater.error(for: aid) {
+        Text(error).foregroundStyle(.red)
+      }
+      if let notice = viewLater?.notice { Text(notice).foregroundStyle(Theme.accent) }
+      Divider()
+    }
     Button("拷贝链接") { copyMomentURL(item) }
     Button("在浏览器中打开") { openMomentInBrowser(item) }
     if let mid = item.author?.mid, mid > 0 {

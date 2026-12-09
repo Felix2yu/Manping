@@ -165,7 +165,7 @@ struct M4MomentPage: View {
           if feed.section == .video {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: MomentVideoGridMetrics.minimumWidth), spacing: Theme.gridSpacing)], spacing: Theme.gridSpacing) {
               ForEach(feed.items, id: \.id) { item in
-                MomentVideoCard(item: item, feed: feed, model: model) { openComments(item) }
+                MomentVideoCard(item: item, feed: feed, model: model)
               }
             }.padding(Theme.gridPadding).performanceScrollTarget(target: PerformanceOptions.scrollPage ?? "")
           } else {

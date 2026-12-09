@@ -5,6 +5,8 @@ import SwiftUI
 /// Each loaded relation retains its account boundary until an explicit user mutation.
 @MainActor final class UserRelationsModel: ObservableObject {
   @Published private(set) var relations: [Int64: BiliUserRelation] = [:]
+  @Published private(set) var groups: [LibraryGroup] = []
+  @Published private(set) var groupsLoading = false
   @Published private(set) var busy: Set<Int64> = []
   @Published private(set) var errors: [Int64: String] = [:]
   @Published private(set) var selfID: Int64?
@@ -47,6 +49,7 @@ import SwiftUI
     for task in reads.values { task.cancel() }
     for task in writes.values { task.cancel() }
     reads = [:]; writes = [:]; snapshots = [:]; relations = [:]; errors = [:]; busy = []
+    groups = []; groupsLoading = false
   }
   func canToggle(_ mid: Int64) -> Bool {
     mid > 0 && mid != selfID && !busy.contains(mid)
@@ -89,8 +92,20 @@ import SwiftUI
     }
   }
   func toggle(mid: Int64, requiresLogin: @escaping () -> Void) async {
+    await mutate(mid: mid, forcedTarget: nil, groupIDs: nil, requiresLogin: requiresLogin)
+  }
+
+  /// Follows `mid` into the chosen groups. Calling it again on an existing follow
+  /// updates the membership instead of toggling the follow off.
+  func follow(mid: Int64, groupIDs: [Int64], requiresLogin: @escaping () -> Void) async {
+    await mutate(mid: mid, forcedTarget: true, groupIDs: groupIDs, requiresLogin: requiresLogin)
+  }
+
+  private func mutate(mid: Int64, forcedTarget: Bool?, groupIDs: [Int64]?,
+                      requiresLogin: @escaping () -> Void) async {
     if let read = reads[mid] { await read.value }
     guard canToggle(mid) else { return }
+    let target = forcedTarget ?? !(relations[mid]?.isFollowing == true)
     tracked.insert(mid)
     let previous = relations[mid]?.isFollowing
     let expected = snapshots[mid]
@@ -122,9 +137,9 @@ import SwiftUI
           self.relations[mid] = value; self.snapshots[mid] = snapshot
           return
         }
-        guard let previous, let expected, self.matches(expected, snapshot) else { throw CancellationError() }
-        let target = !previous
-        try await service.setFollowing(mid: mid, following: target, expectedIdentity: snapshot)
+        guard let expected, self.matches(expected, snapshot) else { throw CancellationError() }
+        try await service.setFollowing(mid: mid, following: target, groupIDs: groupIDs,
+          expectedIdentity: snapshot)
         let current = await service.authSnapshot()
         try Task.checkCancellation()
         guard self.generation == revision, self.matches(snapshot, current) else { return }
@@ -140,6 +155,21 @@ import SwiftUI
     }
     writes[mid] = task
     await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+  }
+
+  func loadGroups() async {
+    guard !groupsLoading, groups.isEmpty else { return }
+    groupsLoading = true
+    defer { groupsLoading = false }
+    let snapshot = await service.authSnapshot()
+    do {
+      let fetched = try await service.libraryFollowGroups()
+      let current = await service.authSnapshot()
+      guard matches(snapshot, current) else { return }
+      groups = fetched
+    } catch {
+      // An empty list is surfaced by the picker as "暂时无法加载分组".
+    }
   }
   private func matches(_ lhs: AuthSnapshot, _ rhs: AuthSnapshot) -> Bool {
     lhs.epoch == rhs.epoch && lhs.identityRevision == rhs.identityRevision

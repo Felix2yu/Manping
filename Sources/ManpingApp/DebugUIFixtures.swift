@@ -558,3 +558,98 @@ private actor SpaceSearchCheckRPCTransport: BiliRPCTransport {
   }
 }
 #endif
+
+#if DEBUG
+/// `--ui-later-backlog` renders 稍后再看 › 待看冷库 offline.
+///
+/// The tab switch only exists when a bili-history server is configured, and a probe
+/// must never point at a real one: this fixture answers the 冷库 channel itself with
+/// rows that cover every state the page draws (热区 / 冷库 / 已看完 / 已失效, 置顶,
+/// 标签与备注, 进度). Only reachable in a Debug build with `--ui-fixture`.
+extension DebugUIFixtures {
+  static var laterBacklog: Bool {
+    enabled && ProcessInfo.processInfo.arguments.contains("--ui-later-backlog")
+  }
+
+  static func laterBacklogResponse(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    let url = request.url ?? URL(string: "https://fixture.invalid/api/watchlater/backlog")!
+    let path = url.path
+    let data: Any
+    switch path {
+    case "/api/watchlater/backlog": data = backlogPage()
+    case "/api/watchlater/backlog/stats": data = backlogStats()
+    case "/api/watchlater/backlog/restore":
+      data = ["results": [["bvid": backlogRows[1]["bvid"]!, "ok": true, "state": "hot"]],
+        "success": 1, "failed": 0, "evicted": [backlogRows[0]["bvid"]!], "hot_count": 813]
+    case "/api/watchlater/backlog/evict":
+      data = ["results": [["bvid": backlogRows[0]["bvid"]!, "ok": true, "state": "cold"]],
+        "success": 1, "failed": 0, "hot_count": 811]
+    case "/api/watchlater/backlog/consume":
+      data = ["results": [["bvid": backlogRows[1]["bvid"]!, "ok": true, "state": "consumed"]],
+        "success": 1, "failed": 0]
+    case "/api/watchlater/backlog/pin":
+      data = ["bvid": backlogRows[1]["bvid"]!, "pinned": true, "priority": 10]
+    case "/api/watchlater/backlog/meta":
+      data = ["bvid": backlogRows[1]["bvid"]!, "tags": "教程, 待复习", "note": "周末看"]
+    case "/api/watchlater/backlog/import":
+      data = ["results": [["bvid": "BV1fixture09", "ok": true, "state": "cold"]], "success": 1, "failed": 0]
+    case "/api/watchlater/backlog/sync/wait":
+      data = ["skipped": false, "message": "", "mode": "auto", "remote_count": 1000,
+        "list_len": 1000, "total": 1000, "complete": true, "added": 0, "updated": 1000,
+        "evicted": 12, "consumed": 2, "pending_evict": 0]
+    default:
+      let body = Data("404 page not found".utf8)
+      return (body, HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!)
+    }
+    let payload = try JSONSerialization.data(withJSONObject: ["status": "success", "data": data])
+    return (payload, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+  }
+
+  static func backlogPage() -> [String: Any] {
+    ["list": backlogRows, "total": backlogRows.count, "page": 1, "size": 30]
+  }
+
+  static func backlogStats() -> [String: Any] {
+    ["counts": ["hot": 812, "cold": 1204, "consumed": 318, "unavailable": 6, "dropped": 12],
+      "total": 1740, "hot_count": 812, "capacity": 1000, "high_watermark": 980,
+      "low_watermark": 900, "mode": "auto", "disabled": false, "pending_evict": 12]
+  }
+
+  /// Rows in the order the server would return them for 最近加入. Built on demand:
+  /// a static `[[String: Any]]` would be shared mutable state under Swift 6.
+  static var backlogRows: [[String: Any]] {
+    [
+    row(0, state: "hot", pinned: true, progress: 0, tags: "长视频, 周末", note: "留到有空再一口气看完"),
+    row(1, state: "cold", restore: 3, evict: 3, tags: "教程"),
+    row(2, state: "cold", progress: 1260, finished: false),
+    row(3, state: "cold", restore: 1),
+    row(4, state: "consumed", progress: 900, finished: true, consumed: true),
+    row(5, state: "cold", tags: "音乐现场"),
+    row(6, state: "cold", progress: 150),
+    row(7, state: "unavailable", note: "阿婆主删稿了"),
+    row(8, state: "hot", progress: 3000),
+    ]
+  }
+
+  private static func row(_ index: Int, state: String, pinned: Bool = false, progress: Int = 0,
+    finished: Bool = false, consumed: Bool = false, restore: Int = 0, evict: Int = 0,
+    tags: String = "", note: String = "") -> [String: Any]
+  {
+    let sample = archive(index)
+    let bvid = sample["bvid"] as! String
+    let added = Int64(1_760_000_000 - index * 86_400 * 7)
+    return [
+      "bvid": bvid, "aid": sample["aid"] ?? index, "title": sample["title"] ?? "",
+      "pic": sample["pic"] ?? "", "desc": "", "duration": 600 + index * 480,
+      "tid": 188, "tname": "科技", "owner_mid": 10001, "owner_name": "本地样本",
+      "owner_face": "", "pubdate": added - 3600, "first_add_at": added, "last_add_at": added,
+      "last_seen_at": added + 60, "state": state, "state_reason": "seen_remote",
+      "pinned": pinned, "priority": pinned ? 10 : 0, "tags": tags, "note": note,
+      "progress": progress, "progress_at": progress > 0 ? added + 7200 : 0, "finished": finished,
+      "restore_count": restore, "evict_count": evict, "evicted_at": 0, "restored_at": 0,
+      "consumed_at": consumed ? added + 9000 : 0, "updated_at": added + 9000,
+      "link": "https://www.bilibili.com/video/\(bvid)",
+    ]
+  }
+}
+#endif

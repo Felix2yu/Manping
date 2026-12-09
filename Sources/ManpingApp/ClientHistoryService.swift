@@ -98,6 +98,69 @@ import ManpingCore
     return try await history(cursor: 0, limit: limit, keyword: trimmed).records
   }
 
+  // MARK: 待看冷库
+  //
+  // The 冷库 channel is not part of `/api/client/*`: it is the same management API
+  // the web UI calls, and the server owns the account cookies. Reads are cheap;
+  // 补回 and 库存维护 can pace themselves against Bilibili (600 ms per request), so
+  // they get a long timeout and are never retried automatically here.
+
+  func viewLaterBacklog(page: Int = 1, size: Int = 30, filter: ViewLaterBacklogFilter = .all,
+    keyword: String = "", sort: ViewLaterBacklogSort = .recentlyAdded) async throws -> ViewLaterBacklogPage
+  {
+    var query: [URLQueryItem] = [
+      URLQueryItem(name: "page", value: String(page)),
+      URLQueryItem(name: "size", value: String(size)),
+      URLQueryItem(name: "sort", value: sort.query.sort),
+      URLQueryItem(name: "order", value: sort.query.order),
+    ]
+    if let state = filter.state { query.append(URLQueryItem(name: "state", value: state.rawValue)) }
+    let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmed.isEmpty { query.append(URLQueryItem(name: "keyword", value: trimmed)) }
+    return try await viewLaterRequest("", method: "GET", query: query, timeout: 10)
+  }
+
+  func viewLaterBacklogStats() async throws -> ViewLaterBacklogStats {
+    try await viewLaterRequest("stats", method: "GET", timeout: 10)
+  }
+
+  func restoreViewLaterBacklog(_ bvids: [String]) async throws -> ViewLaterBacklogMutation {
+    try await viewLaterRequest("restore", method: "POST", body: ["bvids": bvids], timeout: 180)
+  }
+
+  func evictViewLaterBacklog(_ bvids: [String], reason: String = "manual_evict") async throws
+    -> ViewLaterBacklogMutation
+  {
+    try await viewLaterRequest("evict", method: "POST", body: ["bvids": bvids, "reason": reason],
+      timeout: 180)
+  }
+
+  func consumeViewLaterBacklog(_ bvids: [String]) async throws -> ViewLaterBacklogMutation {
+    try await viewLaterRequest("consume", method: "POST", body: ["bvids": bvids], timeout: 180)
+  }
+
+  func pinViewLaterBacklog(_ bvid: String, pinned: Bool, priority: Int) async throws -> ViewLaterBacklogPin {
+    try await viewLaterRequest("pin", method: "POST",
+      body: ["bvid": bvid, "pinned": pinned, "priority": priority], timeout: 15)
+  }
+
+  func setViewLaterBacklogMeta(_ bvid: String, tags: String, note: String) async throws -> ViewLaterBacklogMeta {
+    try await viewLaterRequest("meta", method: "POST",
+      body: ["bvid": bvid, "tags": tags, "note": note], timeout: 15)
+  }
+
+  /// Pasted links: the server resolves each BV id, stores it in the ledger and adds
+  /// it to the official list only while there is room.
+  func importViewLaterBacklog(_ text: String) async throws -> ViewLaterBacklogMutation {
+    try await viewLaterRequest("import", method: "POST", body: ["text": text], timeout: 180)
+  }
+
+  /// Pull a fresh snapshot, then rotate. The scheduled task calls the same endpoint,
+  /// so a manual run is exactly what the server would have done on its own.
+  func syncViewLaterBacklog() async throws -> ViewLaterBacklogSync {
+    try await viewLaterRequest("sync/wait", method: "POST", timeout: 300)
+  }
+
   // MARK: Wire
 
   struct PagedList<T: Decodable & Sendable>: Decodable, Sendable {
@@ -132,15 +195,22 @@ import ManpingCore
   }
 
   private enum Failure: LocalizedError {
-    case notConfigured, badResponse, http(Int), api(String)
+    case notConfigured, badResponse, http(Int), api(String), unsupported
     var errorDescription: String? {
       switch self {
       case .notConfigured: "还没有填写 bili-history 服务器地址。"
       case .badResponse: "bili-history 返回了无法识别的数据。"
       case .http(let code): "bili-history 返回错误（HTTP \(code)）。"
       case .api(let message): message.isEmpty ? "bili-history 返回了错误。" : message
+      case .unsupported: "这台 bili-history 还没有待看冷库接口，升级到带冷库的版本后再试。"
       }
     }
+  }
+  /// True when the failure means "this server is too old for the feature".
+  static func isUnsupported(_ error: Error) -> Bool {
+    guard let failure = error as? Failure else { return false }
+    if case .unsupported = failure { return true }
+    return false
   }
 
   private static func queryValue(_ value: String) -> String {
@@ -178,7 +248,32 @@ import ManpingCore
     return try decode(T.self, from: data)
   }
 
-  private func send(_ request: URLRequest) async throws -> Data {
+  /// One call on the 冷库 channel. The query is built with `URLQueryItem` because a
+  /// keyword may hold Chinese, spaces or `&`, and the long timeout belongs to 补回
+  /// and 库存维护: the server paces itself against Bilibili at 600 ms per request.
+  private func viewLaterRequest<T: Decodable>(_ path: String, method: String,
+    query: [URLQueryItem] = [], body: [String: Any]? = nil, timeout: TimeInterval) async throws -> T
+  {
+    guard let base = BiliHistoryConfig.viewLaterBacklogEndpoint(baseURL, path: path) else {
+      throw Failure.notConfigured
+    }
+    var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+    if !query.isEmpty { components?.queryItems = query }
+    guard let url = components?.url else { throw Failure.badResponse }
+    var request = URLRequest(url: url)
+    request.httpMethod = method
+    request.timeoutInterval = timeout
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    if let body {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    }
+    let data = try await send(request, unsupportedOn404: true)
+    return try decode(T.self, from: data)
+  }
+
+  private func send(_ request: URLRequest, unsupportedOn404: Bool = false) async throws -> Data {
     let (data, response) = try await transport(request)
     guard let http = response as? HTTPURLResponse else { throw Failure.badResponse }
     guard (200..<300).contains(http.statusCode) else {
@@ -188,6 +283,10 @@ import ManpingCore
         let message = envelope.message, !message.isEmpty
       {
         throw Failure.api(message)
+      }
+      // An older bili-history answers the 冷库 routes with Go's plain-text 404.
+      if unsupportedOn404, http.statusCode == 404 || http.statusCode == 405 {
+        throw Failure.unsupported
       }
       throw Failure.http(http.statusCode)
     }

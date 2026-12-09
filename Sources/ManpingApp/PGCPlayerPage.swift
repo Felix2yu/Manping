@@ -131,20 +131,21 @@ struct PGCPlayerPage: View {
       triple: { showingTriple = true },
       composeDanmaku: { composeShown = true; chrome.activity() })
   }
+  /// The current tab's key collapses the column; another tab's key opens the column on that tab.
   private func selectShortcutTab(_ target: Tab) {
     if model.playbackDetached {
       // The standalone window shows the column only while asked for; full screen stays pure.
       guard !model.playbackWindowFullScreen else { return }
-      if target == .info, tab == .info, model.detachedPanelShown {
+      if tab == target, model.detachedPanelShown {
         model.detachedPanelShown = false
         return
       }
       model.detachedPanelShown = true
     } else {
-      if target == .info, tab == .info, !sidebarHidden { sidebarHidden = true; return }
+      if tab == target, !sidebarHidden { sidebarHidden = true; return }
       sidebarHidden = false
     }
-    tab = tab == target ? .info : target
+    tab = target
     chrome.activity()
   }
   private var toolbarTitle: String { playback.episode?.title ?? playback.details?.season.title ?? "正在加载剧集…" }
