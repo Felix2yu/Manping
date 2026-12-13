@@ -178,7 +178,14 @@ struct M3SearchBox: View {
           }.buttonStyle(SidebarRowStyle(selected: index == suggestions.selectedIndex))
         }
       }.padding(6)
-    }.frame(width: 360).frame(maxHeight: 320)
+    }.frame(width: 360, height: suggestionListHeight)
+  }
+  /// A popover is sized once and a `ScrollView` with only `maxHeight` keeps the tiny height it got
+  /// while the first request was still loading, so both lists state their height explicitly.
+  private var suggestionListHeight: CGFloat {
+    let rows = suggestions.choices.count
+    guard rows > 0 else { return suggestions.isLoading || suggestions.error != nil ? 96 : 76 }
+    return min(CGFloat(rows) * Theme.rowHeight + CGFloat(rows - 1) * 4 + 12, 320)
   }
   private var hotList: some View {
     ScrollView {
@@ -203,7 +210,13 @@ struct M3SearchBox: View {
           }.buttonStyle(SidebarRowStyle())
         }
       }.padding(6).foregroundStyle(Theme.text(scheme))
-    }.frame(width: 300).frame(maxHeight: 480)
+    }.frame(width: 300, height: hotListHeight)
+  }
+  private var hotListHeight: CGFloat {
+    let rows = suggestions.trending.count
+    if rows > 0 { return min(CGFloat(rows) * 36 + 12, 480) }
+    if suggestions.error != nil { return 128 }
+    return suggestions.trendingLoading ? 96 : 76
   }
   private func releaseFocus() {
     focused = false
