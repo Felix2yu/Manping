@@ -173,7 +173,7 @@ struct VideoDetailPage: View {
         try? await Task.sleep(for: .seconds(2.5))
         fixturePaused = true
         features.input = "示例弹幕 · 截图检查"
-        features.send(seconds: 30, requestLogin: {})
+        features.send(seconds: 30, player: player, requestLogin: {})
       }
       #endif
   }
@@ -422,7 +422,7 @@ struct VideoDetailPage: View {
         composeShown: $composeShown,
         input: {
           AnyView(PlaybackDanmakuInput(features: features, focused: $danmakuFocused) {
-            features.send(seconds: displayTime) { model.showingLogin = true }
+            features.send(seconds: displayTime, player: player) { model.showingLogin = true }
           })
         },
         extraMenu: { AnyView(extraMenuItems) }) {

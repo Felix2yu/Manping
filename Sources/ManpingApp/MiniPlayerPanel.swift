@@ -1,18 +1,24 @@
 import AppKit
+import Combine
 import ManpingCore
 import SwiftUI
 
 /// 小窗 (DesignSystem.md §12): a borderless floating panel on every Space, over full-screen apps
-/// too, locked to the video's aspect ratio and snapping to the nearest screen corner. Like the
-/// standalone playback window it never creates a PlayerModel or a second render surface: the
-/// root swaps the playback page for a placeholder, then this panel becomes the one owner of the
-/// picture. The main window keeps its size and place.
-@MainActor final class MiniPlayerCoordinator: NSObject, NSWindowDelegate {
+/// too, locked to the video's aspect ratio. It can be dragged anywhere, snaps to the nearest
+/// screen corner, and tucks into a side edge like picture-in-picture. Like the standalone
+/// playback window it never creates a PlayerModel or a second render surface: the root swaps
+/// the playback page for a placeholder, then this panel becomes the one owner of the picture.
+/// The main window keeps its size and place.
+@MainActor final class MiniPlayerCoordinator: NSObject, NSWindowDelegate, ObservableObject {
   enum Key { case togglePause, back, forward }
 
   private(set) var panel: MiniPlayerPanel?
-  /// Placed with ⌥ held: left where it was dropped instead of snapping to a corner.
+  /// Side edge the panel is tucked into, leaving only its narrow handle visible.
+  @Published private(set) var collapsedEdge: MiniPlayerLayout.Edge?
+  /// Placed with ⌥ held or tucked into an edge: left where it was dropped instead of snapping.
   private var free = false
+  /// Frame before tucking into an edge; restored on expand and persisted while collapsed.
+  private var expandedFrame: NSRect?
   private let store: MiniPlayerPlacementStore
   private var screenObserver: NSObjectProtocol?
 
@@ -51,8 +57,13 @@ import SwiftUI
     let panel = self.panel ?? MiniPlayerPanel()
     panel.delegate = self
     panel.onKey = onKey
-    panel.onMoveEnded = { [weak self] free in self?.moveEnded(free: free) }
+    panel.onDragEnded = { [weak self] optionFree in self?.dragEnded(optionFree: optionFree) }
+    panel.onCollapsedClick = { [weak self] in self?.expand(animated: true) }
+    panel.onExpandForDrag = { [weak self] in self?.expand(animated: false) }
     panel.onResizeEnded = { [weak self] in self?.finishResize() }
+    panel.isCollapsed = false
+    collapsedEdge = nil
+    expandedFrame = nil
     panel.contentView = MiniPlayerContainer(content: content, radius: Self.cornerRadius)
     self.panel = panel
     let frame = initialFrame(ratio: ratio)
@@ -77,12 +88,17 @@ import SwiftUI
   /// Removes the picture first (so the next owner can take the render surface), then the panel.
   func close() {
     guard let panel else { return }
-    save(panel.frame)
+    save(expandedFrame ?? panel.frame)
     panel.delegate = nil
-    panel.onKey = nil; panel.onMoveEnded = nil; panel.onResizeEnded = nil
+    panel.onKey = nil
+    panel.onDragEnded = nil; panel.onCollapsedClick = nil; panel.onExpandForDrag = nil
+    panel.onResizeEnded = nil
+    panel.isCollapsed = false
     panel.contentView = nil
     panel.orderOut(nil)
     self.panel = nil
+    collapsedEdge = nil
+    expandedFrame = nil
   }
 
   func bringToFront() { panel?.orderFrontRegardless() }
@@ -94,18 +110,26 @@ import SwiftUI
     let ratio = MiniPlayerLayout.aspect(aspect)
     let current = panel.contentAspectRatio
     if current.height > 0, abs(current.width / current.height - ratio) < 0.01 { return }
-    let frame = panel.frame
-    let screen = MiniPlayerLayout.screen(for: frame)
+    let base = collapsedEdge == nil ? panel.frame : (expandedFrame ?? panel.frame)
+    let screen = MiniPlayerLayout.screen(for: base)
     lock(panel, ratio: ratio, screen: screen.visibleFrame)
-    let size = MiniPlayerLayout.size(aspect: ratio, boxWidth: MiniPlayerLayout.boxWidth(frame.size), screen: screen)
+    let size = MiniPlayerLayout.size(aspect: ratio, boxWidth: MiniPlayerLayout.boxWidth(base.size), screen: screen)
     // Keep the edge nearest the screen's corner in place, then snap as after a resize.
-    let right = frame.midX >= screen.visibleFrame.midX, top = frame.midY >= screen.visibleFrame.midY
-    var target = NSRect(x: right ? frame.maxX - size.width : frame.minX, y: top ? frame.maxY - size.height : frame.minY,
+    let right = base.midX >= screen.visibleFrame.midX, top = base.midY >= screen.visibleFrame.midY
+    var target = NSRect(x: right ? base.maxX - size.width : base.minX, y: top ? base.maxY - size.height : base.minY,
       width: size.width, height: size.height)
     target = MiniPlayerLayout.constrain(target, to: screen)
-    panel.setFrame(target, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    if let edge = collapsedEdge {
+      expandedFrame = target
+      setFrame(panel, MiniPlayerLayout.collapsedFrame(target, edge: edge, on: screen),
+        animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+      panel.invalidateShadow()
+      return
+    }
+    let finalTarget = free ? target : MiniPlayerLayout.snappedFrame(target, on: screen)
+    setFrame(panel, finalTarget, animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     panel.invalidateShadow()
-    if free { save(target) } else { snap(animated: false) }
+    save(finalTarget)
   }
 
   // MARK: Sizing and placement
@@ -138,7 +162,7 @@ import SwiftUI
   func resize(toWidth width: CGFloat) {
     guard let panel else { return }
     let ratio = MiniPlayerLayout.aspect(panel.contentAspectRatio.width / panel.contentAspectRatio.height)
-    let frame = panel.frame
+    let frame = collapsedEdge == nil ? panel.frame : (expandedFrame ?? panel.frame)
     let screen = MiniPlayerLayout.screen(for: frame)
     lock(panel, ratio: ratio, screen: screen.visibleFrame)
     let size = MiniPlayerLayout.size(aspect: ratio, boxWidth: width, screen: screen)
@@ -148,15 +172,14 @@ import SwiftUI
       y: top ? frame.maxY - size.height : frame.minY,
       width: size.width, height: size.height), to: screen)
     if !free { target = MiniPlayerLayout.snappedFrame(target, on: screen) }
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-      panel.setFrame(target, display: true)
-    } else {
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.2
-        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        panel.animator().setFrame(target, display: true)
-      }
+    if let edge = collapsedEdge {
+      expandedFrame = target
+      setFrame(panel, MiniPlayerLayout.collapsedFrame(target, edge: edge, on: screen),
+        animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+      panel.invalidateShadow()
+      return
     }
+    setFrame(panel, target, animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     panel.invalidateShadow()
     save(target)
   }
@@ -165,21 +188,63 @@ import SwiftUI
   private func snap(animated: Bool) {
     guard let panel else { return }
     let target = MiniPlayerLayout.snappedFrame(panel.frame, on: MiniPlayerLayout.screen(for: panel.frame))
+    setFrame(panel, target, animated: animated)
+    save(target)
+  }
+
+  private func dragEnded(optionFree: Bool) {
+    guard let panel else { return }
+    if optionFree {
+      free = true
+      save(panel.frame)
+      return
+    }
+    let screen = MiniPlayerLayout.screen(for: panel.frame)
+    if let edge = MiniPlayerLayout.collapseEdge(for: panel.frame, on: screen) {
+      free = true
+      collapse(to: edge, on: screen, animated: true)
+    } else {
+      free = false
+      snap(animated: true)
+    }
+  }
+
+  /// Slides the panel off the side edge, leaving only its handle visible.
+  private func collapse(to edge: MiniPlayerLayout.Edge, on screen: MiniPlayerLayout.Screen, animated: Bool) {
+    guard let panel else { return }
+    let expanded = collapsedEdge == nil ? panel.frame : (expandedFrame ?? panel.frame)
+    expandedFrame = expanded
+    collapsedEdge = edge
+    panel.isCollapsed = true
+    setFrame(panel, MiniPlayerLayout.collapsedFrame(expanded, edge: edge, on: screen), animated: animated)
+    panel.invalidateShadow()
+    save(expanded)
+  }
+
+  /// Brings a tucked panel back with its pre-collapse frame.
+  private func expand(animated: Bool) {
+    guard let panel, collapsedEdge != nil else { return }
+    let saved = expandedFrame ?? panel.frame
+    let screen = MiniPlayerLayout.screen(for: saved, preferredScreenID: panel.screen.map(MiniPlayerLayout.screenID))
+    let target = MiniPlayerLayout.constrain(saved, to: screen)
+    collapsedEdge = nil
+    expandedFrame = nil
+    panel.isCollapsed = false
+    setFrame(panel, target, animated: animated)
+    panel.invalidateShadow()
+    save(target)
+  }
+
+  private func setFrame(_ panel: NSPanel, _ frame: NSRect, animated: Bool) {
     if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
       NSAnimationContext.runAnimationGroup { context in
         context.duration = 0.22
         context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        panel.animator().setFrame(target, display: true)
+        panel.animator().setFrame(frame, display: true)
       }
     } else {
-      panel.setFrame(target, display: true)
+      panel.setFrame(frame, display: true)
     }
-    save(target)
-  }
-
-  private func moveEnded(free: Bool) {
-    self.free = free
-    if free { if let panel { save(panel.frame) } } else { snap(animated: true) }
   }
 
   /// Both AppKit's native edges and the explicit bottom-right handle finish here. Persistence is
@@ -190,7 +255,7 @@ import SwiftUI
   }
 
   @objc private func screensChanged() {
-    guard panel?.isResizing != true else { return }
+    guard panel?.isResizing != true, panel?.isDragging != true else { return }
     reflowAfterScreenChange(animated: false)
   }
 
@@ -201,18 +266,19 @@ import SwiftUI
   private func reflowAfterScreenChange(animated: Bool) {
     guard let panel, !NSScreen.screens.isEmpty else { return }
     let ratio = MiniPlayerLayout.aspect(panel.contentAspectRatio.width / panel.contentAspectRatio.height)
-    let screen = MiniPlayerLayout.screen(for: panel.frame)
+    let base = collapsedEdge == nil ? panel.frame : (expandedFrame ?? panel.frame)
+    let screen = MiniPlayerLayout.screen(for: base)
     lock(panel, ratio: ratio, screen: screen.visibleFrame)
-    var target = MiniPlayerLayout.constrain(panel.frame, to: screen)
-    if !free { target = MiniPlayerLayout.snappedFrame(target, on: screen) }
-    if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.22
-        panel.animator().setFrame(target, display: true)
-      }
-    } else {
-      panel.setFrame(target, display: true)
+    var target = MiniPlayerLayout.constrain(base, to: screen)
+    if collapsedEdge == nil && !free { target = MiniPlayerLayout.snappedFrame(target, on: screen) }
+    if let edge = collapsedEdge {
+      expandedFrame = target
+      setFrame(panel, MiniPlayerLayout.collapsedFrame(target, edge: edge, on: screen), animated: animated)
+      panel.invalidateShadow()
+      save(target)
+      return
     }
+    setFrame(panel, target, animated: animated)
     panel.invalidateShadow()
     save(target)
   }
@@ -236,6 +302,10 @@ enum MiniPlayerLayout {
     var isPrimary: Bool = false
   }
 
+  enum Edge: String, Equatable {
+    case left, right
+  }
+
   enum Preset: CaseIterable {
     case small, medium, large
     var width: CGFloat { switch self { case .small: 360; case .medium: 480; case .large: 720 } }
@@ -248,6 +318,12 @@ enum MiniPlayerLayout {
   static let margin: CGFloat = 16
   static let resizeHitSize: CGFloat = 34
   static let resizeGlyphSize: CGFloat = 24
+  /// Width of the strip left on screen when the panel tucks into a side edge.
+  static let collapseHandle: CGFloat = 32
+  /// How close the panel must be to a side edge for a release to tuck it away.
+  static let collapseZone: CGFloat = 40
+  /// Near a top/bottom edge the panel corner-snaps instead of tucking into the side.
+  static let cornerZone: CGFloat = 28
 
   static func aspect(_ value: CGFloat) -> CGFloat {
     value.isFinite && value > 0 ? value : CGFloat(MiniWindowSizing.fallbackAspect)
@@ -320,6 +396,40 @@ enum MiniPlayerLayout {
       width: frame.width, height: frame.height), to: screen)
   }
 
+  /// Keeps the size fixed while dragging and clamps the origin inside the screen's usable area.
+  static func movedFrame(_ proposed: CGRect, on screen: Screen) -> CGRect {
+    guard valid(proposed), valid(screen.visibleFrame) else { return proposed }
+    let usable = usableFrame(screen.visibleFrame)
+    return CGRect(origin: clampedOrigin(proposed.origin, size: proposed.size, in: usable), size: proposed.size)
+  }
+
+  /// A release at the left/right edge tucks the panel away, except near a corner where the
+  /// existing corner snap wins.
+  static func collapseEdge(for frame: CGRect, on screen: Screen) -> Edge? {
+    guard valid(frame), valid(screen.visibleFrame) else { return nil }
+    let usable = usableFrame(screen.visibleFrame)
+    let left = frame.minX - usable.minX
+    let right = usable.maxX - frame.maxX
+    let horizontal = min(left, right)
+    guard horizontal <= collapseZone else { return nil }
+    let top = usable.maxY - frame.maxY
+    let bottom = frame.minY - usable.minY
+    guard min(top, bottom) > cornerZone else { return nil }
+    return left <= right ? .left : .right
+  }
+
+  /// The collapsed frame: only `collapseHandle` points remain on the physical screen edge.
+  static func collapsedFrame(_ expanded: CGRect, edge: Edge, on screen: Screen) -> CGRect {
+    let usable = usableFrame(screen.visibleFrame)
+    let bounds = valid(screen.frame) && screen.frame.width > 0 ? screen.frame : screen.visibleFrame
+    let y = min(max(expanded.minY, usable.minY), max(usable.minY, usable.maxY - expanded.height))
+    let x: CGFloat = switch edge {
+    case .left: bounds.minX - expanded.width + collapseHandle
+    case .right: bounds.maxX - collapseHandle
+    }
+    return CGRect(x: x, y: y, width: expanded.width, height: expanded.height)
+  }
+
   /// Result of opening with a saved frame. A missing display deliberately falls back to the main
   /// screen's bottom-right corner; a connected display retains the free/snapped placement choice.
   static func restoredFrame(saved: CGRect?, aspect: CGFloat, screens: [Screen], preferredScreenID: String?) ->
@@ -370,8 +480,8 @@ enum MiniPlayerLayout {
   }
 
   private static func clampedOrigin(_ origin: CGPoint, size: CGSize, in visible: CGRect) -> CGPoint {
-    CGPoint(x: min(max(origin.x, visible.minX), visible.maxX - size.width),
-      y: min(max(origin.y, visible.minY), visible.maxY - size.height))
+    CGPoint(x: min(max(origin.x, visible.minX), max(visible.minX, visible.maxX - size.width)),
+      y: min(max(origin.y, visible.minY), max(visible.minY, visible.maxY - size.height)))
   }
 }
 
@@ -405,12 +515,13 @@ struct MiniPlayerPlacementStore {
 /// in the Dock or ⌘Tab. Clicking it does not activate the app, so it can sit over other work.
 final class MiniPlayerPanel: NSPanel, DanmakuFitting {
   var onKey: ((MiniPlayerCoordinator.Key) -> Void)?
-  var onMoveEnded: ((Bool) -> Void)?
+  var onDragEnded: ((Bool) -> Void)?
+  var onCollapsedClick: (() -> Void)?
+  var onExpandForDrag: (() -> Void)?
   var onResizeEnded: (() -> Void)?
   private(set) var isResizing = false
-  private var dragPoll: Timer?
-  private var dragReleaseMonitor: Any?
-  private var moveEndPending = false
+  private(set) var isDragging = false
+  var isCollapsed = false
   var danmakuFit: DanmakuFit { .miniPlayer }
   /// A key that acts nowhere here would fall through to AppKit and beep; the panel never wants
   /// that alert sound, so the responder chain stops here.
@@ -454,11 +565,30 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
     }
   }
 
-  /// Moves the panel with the pointer from `event` (a mouse-down), then reports where it was
-  /// dropped; ⌥ held at the drop leaves it there instead of snapping.
-  func drag(from event: NSEvent) {
-    performDrag(with: event)
-    finishDragWhenReleased()
+  /// Follows the pointer until the button comes up, then reports the drop. Tracking the drag
+  /// explicitly instead of calling `performDrag(with:)` keeps movement reliable on this
+  /// nonactivating borderless panel, and leaves the final frame for the coordinator to snap or
+  /// tuck into an edge.
+  func drag() {
+    guard !isDragging else { return }
+    isDragging = true
+    let startFrame = frame
+    let startPointer = NSEvent.mouseLocation
+    var lastLayout = CACurrentMediaTime()
+    while let next = nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+      let released = next.type == .leftMouseUp
+      let now = CACurrentMediaTime()
+      guard released || now - lastLayout >= 1.0 / 60.0 else { continue }
+      lastLayout = now
+      let pointer = NSEvent.mouseLocation
+      let proposed = startFrame.offsetBy(dx: pointer.x - startPointer.x, dy: pointer.y - startPointer.y)
+      let screen = MiniPlayerLayout.screen(for: proposed)
+      setFrame(MiniPlayerLayout.movedFrame(proposed, on: screen), display: true)
+      if released { break }
+    }
+    isDragging = false
+    invalidateShadow()
+    onDragEnded?(NSEvent.modifierFlags.contains(.option))
   }
 
   /// Bottom-right live resize with the opposite corner fixed. A borderless window does not get
@@ -491,41 +621,6 @@ final class MiniPlayerPanel: NSPanel, DanmakuFitting {
     onResizeEnded?()
   }
 
-  private func finishDragWhenReleased() {
-    cancelDragWait()
-    guard NSEvent.pressedMouseButtons & 1 != 0 else {
-      onMoveEnded?(NSEvent.modifierFlags.contains(.option)); return
-    }
-    // The drag runs on after `performDrag` returned: wait for the button to come up.
-    // 首选 mouseUp 事件，抬起即结束（原来 20Hz 轮询平均多等 25ms，还持续唤醒主线程）。
-    // 局部事件监视器只覆盖投递到本应用的事件；拖动终点落在别的窗口/空间时收不到，
-    // 因此保留低频轮询兜底，两条路径都汇到 endMove()，由 pending 标记保证只结算一次。
-    moveEndPending = true
-    dragReleaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-      MainActor.assumeIsolated { self?.endMove() }
-      return event
-    }
-    let poll = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
-        self?.endMove()
-      }
-    }
-    RunLoop.main.add(poll, forMode: .common)
-    dragPoll = poll
-  }
-
-  private func endMove() {
-    guard moveEndPending else { return }
-    cancelDragWait()
-    onMoveEnded?(NSEvent.modifierFlags.contains(.option))
-  }
-
-  private func cancelDragWait() {
-    moveEndPending = false
-    if let monitor = dragReleaseMonitor { NSEvent.removeMonitor(monitor); dragReleaseMonitor = nil }
-    dragPoll?.invalidate(); dragPoll = nil
-  }
 }
 
 /// Rounds the panel's corners (16pt, continuous) around the hosted SwiftUI view.
@@ -551,12 +646,15 @@ private final class MiniPlayerContainer: NSView {
 /// The mini window's content: the picture and danmaku, and on hover a 28% dimming with
 /// 「关闭小窗」「回到主窗口」, 小/中/大 presets, the danmaku switch, 「−10 · 播放 · +10」 and a thin
 /// progress line. The controls fade after 1.5 s without activity. Click pauses or resumes,
-/// double-click returns to the main window, dragging anywhere moves the panel, and the bottom-right
-/// grip resizes it without changing the video's aspect ratio.
+/// double-click returns to the main window, dragging anywhere moves the panel (releasing at a
+/// side edge tucks it away), and the bottom-right grip resizes it without changing the video's
+/// aspect ratio.
 struct MiniPlayerContent: View {
   @ObservedObject var model: AppModel
+  @ObservedObject var coordinator: MiniPlayerCoordinator
   var body: some View {
-    MiniPlayerStage(model: model, player: model.player, resize: { model.resizeMiniPlayer(width: $0) })
+    MiniPlayerStage(model: model, player: model.player, collapsed: coordinator.collapsedEdge,
+      resize: { model.resizeMiniPlayer(width: $0) })
       .id(ObjectIdentifier(model.player))
       .environment(\.colorScheme, .dark)
       .tint(Theme.accent)
@@ -566,6 +664,7 @@ struct MiniPlayerContent: View {
 private struct MiniPlayerStage: View {
   @ObservedObject var model: AppModel
   @ObservedObject var player: PlayerModel
+  var collapsed: MiniPlayerLayout.Edge?
   var resize: (CGFloat) -> Void
   @StateObject private var chrome = PlayerChromeState(idleDelay: 1.5)
 
@@ -584,7 +683,7 @@ private struct MiniPlayerStage: View {
     if let live { return live.room?.title ?? "" }
     return model.pgcPlayback?.episode?.title ?? model.videoDetails?.video.title ?? model.selected?.title ?? ""
   }
-  private var shown: Bool { chrome.visible || chrome.pinned || MiniPlayerCoordinator.debugHover }
+  private var shown: Bool { collapsed == nil && (chrome.visible || chrome.pinned || MiniPlayerCoordinator.debugHover) }
 
   var body: some View {
     ZStack {
@@ -605,6 +704,7 @@ private struct MiniPlayerStage: View {
         moved: { chrome.pointerActivity() },
         click: { chrome.activity(); player.togglePause() },
         doubleClick: { leave { model.toggleCompactPlayer() } })
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       controls.playerChromeFade(shown)
       MiniPlayerResizeHandle(began: { chrome.activity() })
         .frame(width: MiniPlayerLayout.resizeHitSize, height: MiniPlayerLayout.resizeHitSize)
@@ -618,11 +718,17 @@ private struct MiniPlayerStage: View {
         .accessibilityHint("拖动以保持视频宽高比缩放")
       // 「N 秒后播放下一个」 with 取消, under the top buttons and clear of the centre controls;
       // it stays visible while the controls fade, since it acts on its own.
-      if let deadline = model.nextPlaybackDeadline {
+      if let deadline = model.nextPlaybackDeadline, collapsed == nil {
         MiniNextPlaybackPrompt(deadline: deadline, cancel: model.cancelNextPlayback)
           .frame(maxHeight: .infinity, alignment: .top)
           .padding(.top, shown ? 46 : 10)
           .animation(.easeOut(duration: 0.2), value: shown)
+          .transition(.opacity)
+      }
+      if let collapsed {
+        MiniCollapsedTab(edge: collapsed)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: collapsed == .left ? .trailing : .leading)
+          .allowsHitTesting(false)
           .transition(.opacity)
       }
     }
@@ -632,6 +738,7 @@ private struct MiniPlayerStage: View {
       chrome.pinned = player.paused
       chrome.activity()
     }
+    .onChange(of: collapsed) { _, edge in if edge == nil { chrome.activity() } }
     .onChange(of: player.paused) { _, paused in
       chrome.playing = !paused
       chrome.pinned = paused
@@ -705,7 +812,6 @@ private struct MiniPlayerStage: View {
           }
         }
       }.padding(10)
-        .contentShape(Rectangle())
         .onHover { chrome.setOverControls($0) }
     }
   }
@@ -719,6 +825,26 @@ private struct MiniPlayerStage: View {
   private func seek(by seconds: Double) {
     chrome.activity()
     player.seek(min(max(0, duration), max(0, player.time + seconds)))
+  }
+}
+
+/// The sliver left on screen when the mini window is tucked into a side edge. The whole panel
+/// stays the mouse target beneath it, so a click or drag brings it back.
+private struct MiniCollapsedTab: View {
+  let edge: MiniPlayerLayout.Edge
+  var body: some View {
+    ZStack {
+      LinearGradient(colors: [Color.black.opacity(0.2), Color.black.opacity(0.55)],
+        startPoint: edge == .left ? .leading : .trailing, endPoint: edge == .left ? .trailing : .leading)
+      Image(systemName: edge == .left ? "chevron.right" : "chevron.left")
+        .font(.system(size: 12, weight: .bold))
+        .foregroundStyle(.white)
+        .frame(width: 24, height: 24)
+        .glassEffect(.regular.tint(.black.opacity(0.4)), in: Circle())
+    }
+    .frame(width: MiniPlayerLayout.collapseHandle)
+    .frame(maxHeight: .infinity)
+    .accessibilityLabel("展开小窗")
   }
 }
 
@@ -833,18 +959,26 @@ private final class MiniPlayerMouseView: NSView {
       return
     }
     guard let panel = window as? MiniPlayerPanel else { return }
-    let start = event.locationInWindow
+    pendingClick?.cancel(); pendingClick = nil
+    let collapsed = panel.isCollapsed
+    let start = NSEvent.mouseLocation
     // A click unless the pointer travels 3pt before the button comes up; then a window drag.
+    // Screen coordinates keep working when a collapsed panel expands under the pointer.
     while let next = panel.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
       if next.type == .leftMouseUp {
+        if collapsed {
+          panel.onCollapsedClick?()
+          return
+        }
         let work = DispatchWorkItem { [weak self] in self?.pendingClick = nil; self?.click() }
         pendingClick = work
         DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
         return
       }
-      let point = next.locationInWindow
+      let point = NSEvent.mouseLocation
       if hypot(point.x - start.x, point.y - start.y) >= 3 {
-        panel.drag(from: event)
+        if collapsed { panel.onExpandForDrag?() }
+        panel.drag()
         return
       }
     }

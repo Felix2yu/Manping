@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 @testable import ManpingApp
 
@@ -14,6 +15,67 @@ final class PlayerFullScreenTests: XCTestCase {
     XCTAssertTrue(player.paused)
     XCTAssertFalse(player.eofReached)
     XCTAssertEqual(player.error, "fixture failure")
+  }
+
+  @MainActor func testPlayToggleAtEndRestartsFromTheBeginning() {
+    let player = PlayerModel()
+    defer { player.shutdown() }
+    var seeks: [Double] = []
+    var replays = 0
+    let observation = player.seekRequests.sink { seeks.append($0) }
+    defer { observation.cancel() }
+    player.onReplay = { replays += 1 }
+    player.duration = 120
+    player.time = 120
+    player.set("pause", "yes")
+    player.markPlaybackEnded()
+    XCTAssertTrue(player.eofReached)
+    XCTAssertTrue(player.paused)
+
+    player.togglePause()
+
+    XCTAssertFalse(player.eofReached)
+    XCTAssertEqual(seeks, [0])
+    XCTAssertEqual(player.time, 0)
+    XCTAssertFalse(player.paused)
+    XCTAssertEqual(replays, 1)
+  }
+
+  @MainActor func testPlayToggleMidwayOnlyTogglesPause() {
+    let player = PlayerModel()
+    defer { player.shutdown() }
+    var seeks: [Double] = []
+    var replays = 0
+    let observation = player.seekRequests.sink { seeks.append($0) }
+    defer { observation.cancel() }
+    player.onReplay = { replays += 1 }
+    player.duration = 120
+    player.time = 40
+    player.set("pause", "yes")
+
+    player.togglePause()
+
+    XCTAssertTrue(seeks.isEmpty)
+    XCTAssertEqual(player.time, 40)
+    XCTAssertFalse(player.paused)
+    XCTAssertEqual(replays, 0)
+  }
+
+  @MainActor func testPlayToggleAtLiveStreamEndDoesNotRewind() {
+    let player = PlayerModel()
+    defer { player.shutdown() }
+    var seeks: [Double] = []
+    let observation = player.seekRequests.sink { seeks.append($0) }
+    defer { observation.cancel() }
+    player.tracksDuration = false
+    player.set("pause", "yes")
+    player.markPlaybackEnded()
+
+    player.togglePause()
+
+    XCTAssertTrue(seeks.isEmpty)
+    XCTAssertTrue(player.eofReached)
+    XCTAssertFalse(player.paused)
   }
 
   @MainActor func testDetachedWindowKeepsOneFullSizePlayerSurfaceAcrossResizes() throws {

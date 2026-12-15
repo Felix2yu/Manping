@@ -479,6 +479,23 @@ public struct DanmakuTimeline: Sendable {
     }
     return placed
   }
+  /// Adds a locally authored comment (the sender's own just-posted danmaku) to an existing
+  /// VOD track. The opened track is a time-sorted snapshot, so the comment is inserted at its
+  /// timestamp rather than appended, then lanes are laid out again with the existing comments.
+  /// Returns false only for an invalid timestamp; the current shield is applied while laying out.
+  @discardableResult public mutating func insert(_ comment: DanmakuComment) -> Bool {
+    guard comment.time.isFinite, comment.time >= 0 else { return false }
+    var low = 0, high = comments.count
+    while low < high {
+      let mid = (low + high) / 2
+      if comments[mid].comment.time <= comment.time { low = mid + 1 } else { high = mid }
+    }
+    revision = UUID()
+    comments.insert(StoredComment(comment: comment, revision: revision), at: low)
+    relayout()
+    return true
+  }
+
   /// A renderer-owned layout. Unchanged publications are O(1); live updates place only the
   /// appended suffix. Keep this on the rendering thread so a new viewport never lays out
   /// the whole source on the main thread.

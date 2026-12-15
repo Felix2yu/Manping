@@ -288,7 +288,7 @@ struct PGCPlayerPage: View {
         composeShown: $composeShown,
         input: {
           AnyView(PlaybackDanmakuInput(features: features, focused: $danmakuFocused) {
-            features.send(seconds: time) { model.showingLogin = true }
+            features.send(seconds: time, player: player) { model.showingLogin = true }
           })
         },
         extraMenu: { AnyView(debugMenuItems) }) {

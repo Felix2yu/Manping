@@ -130,7 +130,7 @@ enum LocalSubtitleFile {
     load(reselecting: nil, on: nil)
   }
 
-  func send(seconds: Double, requestLogin: @escaping () -> Void) {
+  func send(seconds: Double, player: PlayerModel? = nil, requestLogin: @escaping () -> Void) {
     guard !sending else { return }
     guard let aid, let cid, aid > 0, cid > 0 else {
       message = "视频信息还没有加载完成，暂时不能发送弹幕。"
@@ -166,6 +166,7 @@ enum LocalSubtitleFile {
           try await Task.sleep(for: .milliseconds(80))
         }
         guard let self, !Task.isCancelled, current == self.generation else { return }
+        if let player { self.echo(draft, on: player) }
         self.input = ""
         self.sending = false
         self.sentFeedback = DanmakuSentFeedback(
@@ -176,6 +177,17 @@ enum LocalSubtitleFile {
         self.message = "没能发送弹幕：\(error.localizedDescription)"
       }
     }
+  }
+  /// Echoes the sender's own comment into the playing track. The loaded VOD snapshot does not
+  /// carry a just-posted line yet; start it a hair inside the right edge at the current
+  /// playhead so it shows immediately while playback continues.
+  private func echo(_ draft: VideoDanmakuDraft, on player: PlayerModel) {
+    let submitted = Double(draft.progressMilliseconds) / 1000
+    let now = player.mediaClock
+    let time = now.isFinite && now > 0 ? max(0, now - 0.1) : submitted
+    player.insertLocalDanmaku(
+      DanmakuComment(time: time, mode: draft.mode, color: draft.color, text: draft.text),
+      submittedMilliseconds: draft.progressMilliseconds)
   }
   func importLocalSubtitle(player: PlayerModel) async {
     let panel = NSOpenPanel()

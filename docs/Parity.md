@@ -43,7 +43,7 @@
 | shader菜单 | 🚧 | 冻结现状；ProMax有效播放未验，不再采样 |
 | HDR/外屏/睡眠/长期性能 | 🚧 | 300次修复browse引用环/Clipboard/关闭锁反转后无卡死；RSS/活跃MALLOC仍增长未平台，归因边界见Performance；物理HDR、外屏、睡眠和整夜播放缺使用者在场/硬件验收条件；GPU及能耗未测，不使用sudo |
 | 视觉截图对照/60fps/4K60目标 | 🚧 | Shell/流行/播放assets+XAML对照已存compare-popular.png/compare-player.png；M9实际600项滚动修正后推荐/搜索无>25ms回调，热门仍1次（0.0556%），不宣称全部稳定60fps；4K60掉帧与测量范围见Performance |
-| 独立窗口/可缩放小窗/本地字幕/章节/截图 | 🚧 | 同窗口小窗/独立窗口迁移与关闭恢复；小窗新增360/480/720预设与自由缩放手柄、屏幕约束和持久化，11项几何回归通过；字幕选择/AI过滤/本地SRT与ASS安全导入已接；mpv章节跳转、截图保存打开复制已接；外部mpv生产IPC本地mock状态/退出与有界取消PASS；真实文件选择、媒体字幕、AppKit拖拽/热插拔/跨Space待复验 |
+| 独立窗口/可缩放小窗/本地字幕/章节/截图 | 🚧 | 同窗口小窗/独立窗口迁移与关闭恢复；小窗新增360/480/720预设、自由缩放手柄、拖动移动与边缘收起、屏幕约束和持久化，14项几何回归通过；字幕选择/AI过滤/本地SRT与ASS安全导入已接；mpv章节跳转、截图保存打开复制已接；外部mpv生产IPC本地mock状态/退出与有界取消PASS；真实文件选择、媒体字幕、AppKit拖拽/热插拔/跨Space待复验 |
 | arm64独立app/来源/构建说明 | ✅ | 最终dist/release已重新打包，46arm64最终SHA/依赖闭包/无Homebrew RPATH/strict codesign通过，并实际运行本地性能页；README可照做，替换前stage验证且旧Release备份至.build，其它dist目录禁止写；使用者正式启动/公证范围见KnownIssues |
 
 播放布局核对：原PNG为216dpi（Windows225%）；流行1362×895、播放1426×893逻辑窗口。固定XAML分集Height86/cover120/spacing8用于新实现；旧PNG密度存在版本差异。常规fixture不加载媒体，显式M9性能入口只播放本地素材；UGC/PGC弹幕发送已按SDK POST/身份快照/CSRF接线，写操作仅fixture测试。小窗/全屏按钮实际交互仍待使用者复验。

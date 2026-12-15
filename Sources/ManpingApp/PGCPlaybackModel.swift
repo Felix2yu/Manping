@@ -75,7 +75,7 @@ import VideoToolbox
     onEpisodeChange?()
     requestedSelection = selection
     cancelRequests(); self.selection = selection
-    player.command(["stop"]); player.resetPlaybackEnd(); player.timeline = DanmakuTimeline(comments: [])
+    player.command(["stop"]); player.resetPlaybackEnd(); player.resetDanmakuTrack()
     interactions.reset(episodeID: nil, seasonID: nil, aid: nil)
     details = nil; episode = nil; manifest = nil; selectedStream = nil; selectedAudio = nil; error = nil; isLoading = true
     let revision = generation
@@ -130,7 +130,7 @@ import VideoToolbox
     guard let details, let expected,
       (details.episodes + details.extras.flatMap(\.episodes)).contains(where: { $0.id == episode.id }) else { return }
     onEpisodeChange?()
-    cancelRequests(); player.command(["stop"]); player.resetPlaybackEnd(); player.timeline = DanmakuTimeline(comments: [])
+    cancelRequests(); player.command(["stop"]); player.resetPlaybackEnd(); player.resetDanmakuTrack()
     self.selection = PGCSelection(seasonID: episode.seasonID, episodeID: episode.id)
     interactions.reset(episodeID: episode.id, seasonID: episode.seasonID, aid: episode.aid)
     self.episode = episode; manifest = nil; selectedStream = nil; selectedAudio = nil; error = nil; isLoading = true
@@ -199,7 +199,8 @@ import VideoToolbox
         try await check(revision, expected: expected)
         let displayed = DanmakuBatchAggregator.aggregate(
           comments, configuration: .load(from: PerformanceEnvironment.defaults))
-        player.timeline = DanmakuTimeline(comments: displayed)
+        player.loadDanmakuTrack(displayed, raw: comments)
+        player.startDanmakuRefresh { try await service.comments(cid: cid) }
       } catch is CancellationError { throw CancellationError() } catch {
         try await check(revision, expected: expected)
         player.status = "没能加载弹幕：\(error.localizedDescription)"

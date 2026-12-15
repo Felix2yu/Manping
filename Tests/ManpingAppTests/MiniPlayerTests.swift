@@ -121,4 +121,43 @@ final class MiniPlayerGeometryTests: XCTestCase {
     XCTAssertGreaterThan(MiniPlayerLayout.resizeHitSize, MiniPlayerLayout.resizeGlyphSize)
     XCTAssertGreaterThanOrEqual(MiniPlayerLayout.resizeHitSize, 32)
   }
+
+  func testMiniWindowDragMovesWithinVisibleFrameAndKeepsSize() {
+    let start = CGRect(x: 500, y: 400, width: 480, height: 270)
+    let moved = MiniPlayerLayout.movedFrame(start.offsetBy(dx: -600, dy: -500), on: primary)
+    XCTAssertEqual(moved.size, start.size)
+    XCTAssertEqual(moved.origin.x, primary.visibleFrame.minX + MiniPlayerLayout.margin)
+    XCTAssertEqual(moved.origin.y, primary.visibleFrame.minY + MiniPlayerLayout.margin)
+    let inside = MiniPlayerLayout.movedFrame(start.offsetBy(dx: 100, dy: 80), on: primary)
+    XCTAssertEqual(inside.origin.x, 600)
+    XCTAssertEqual(inside.origin.y, 480)
+  }
+
+  func testMiniWindowEdgeCollapseOnlyOnSideEdgesAwayFromCorners() {
+    let left = CGRect(x: 16, y: 300, width: 480, height: 270)
+    XCTAssertEqual(MiniPlayerLayout.collapseEdge(for: left, on: primary), .left)
+    let right = CGRect(x: 944, y: 300, width: 480, height: 270)
+    XCTAssertEqual(MiniPlayerLayout.collapseEdge(for: right, on: primary), .right)
+    let topLeftCorner = CGRect(x: 16, y: 586, width: 480, height: 270)
+    XCTAssertNil(MiniPlayerLayout.collapseEdge(for: topLeftCorner, on: primary))
+    let bottomRightCorner = CGRect(x: 944, y: 16, width: 480, height: 270)
+    XCTAssertNil(MiniPlayerLayout.collapseEdge(for: bottomRightCorner, on: primary))
+    let middle = CGRect(x: 480, y: 300, width: 480, height: 270)
+    XCTAssertNil(MiniPlayerLayout.collapseEdge(for: middle, on: primary))
+  }
+
+  func testMiniWindowCollapsedFrameLeavesHandleOnScreenEdge() {
+    let expanded = CGRect(x: 16, y: 300, width: 480, height: 270)
+    let left = MiniPlayerLayout.collapsedFrame(expanded, edge: .left, on: primary)
+    XCTAssertEqual(left.maxX, primary.frame.minX + MiniPlayerLayout.collapseHandle)
+    XCTAssertEqual(left.minY, expanded.minY)
+    XCTAssertEqual(left.size, expanded.size)
+    let right = MiniPlayerLayout.collapsedFrame(CGRect(x: 944, y: 300, width: 480, height: 270),
+      edge: .right, on: primary)
+    XCTAssertEqual(right.minX, primary.frame.maxX - MiniPlayerLayout.collapseHandle)
+    XCTAssertEqual(right.size, expanded.size)
+    let clamped = MiniPlayerLayout.collapsedFrame(CGRect(x: 944, y: 800, width: 480, height: 270),
+      edge: .right, on: primary)
+    XCTAssertEqual(clamped.maxY, primary.visibleFrame.maxY - MiniPlayerLayout.margin)
+  }
 }

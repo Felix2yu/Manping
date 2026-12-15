@@ -1660,6 +1660,7 @@ import WebKit
     closePlayer()
     pendingOpenMode = defaultOpenPlacement
     player = PlayerModel()
+    player.onReplay = { [weak self] in self?.cancelNextPlayback() }
     Self.configurePlayerPreferences(player, settings: appSettings)
     let playback = PGCPlaybackModel(
       service: service, player: player,
@@ -2037,6 +2038,7 @@ import WebKit
     sessionMediaKey = video.id
     player = PlayerModel()
     player.onExplicitPlay = { [weak self] in self?.revealAndPlay() }
+    player.onReplay = { [weak self] in self?.cancelNextPlayback() }
     if initiallyPaused { player.set("pause", "yes") }
     Self.configurePlayerPreferences(player, settings: appSettings)
     selected = video
@@ -2109,7 +2111,8 @@ import WebKit
             try await checkCurrentLoad(loadGeneration, expected: expected)
             let displayed = DanmakuBatchAggregator.aggregate(
               comments, configuration: .load(from: PerformanceEnvironment.defaults))
-            player.timeline = DanmakuTimeline(comments: displayed)
+            player.loadDanmakuTrack(displayed, raw: comments)
+            player.startDanmakuRefresh { try await service.comments(cid: cid) }
           } catch is CancellationError { return } catch {
             if (try? await checkCurrentLoad(loadGeneration, expected: expected)) != nil {
               player.status = "没能加载弹幕：\(error.localizedDescription)"
@@ -2226,7 +2229,7 @@ import WebKit
     selectedStream = nil
     selectedAudio = nil
     error = nil
-    player.timeline = DanmakuTimeline(comments: [])
+    player.resetDanmakuTrack()
     let loadGeneration = clipGeneration
     let expected = queueLoadIdentity
     loadTask = Task {
@@ -2263,11 +2266,13 @@ import WebKit
         }
         observePlaybackEnd()
         playbackDidLoad(identity: reportIdentity)
-        let lines = try await service.comments(cid: part.cid, expectedIdentity: expected)
+        let cid = part.cid
+        let lines = try await service.comments(cid: cid, expectedIdentity: expected)
         try await checkCurrentLoad(loadGeneration, expected: expected)
         let displayed = DanmakuBatchAggregator.aggregate(
           lines, configuration: .load(from: PerformanceEnvironment.defaults))
-        player.timeline = DanmakuTimeline(comments: displayed)
+        player.loadDanmakuTrack(displayed, raw: lines)
+        player.startDanmakuRefresh { try await service.comments(cid: cid) }
       } catch is CancellationError {} catch {
         if (try? await checkCurrentLoad(loadGeneration, expected: expected)) != nil {
           self.error = error.localizedDescription
@@ -2795,7 +2800,7 @@ import WebKit
       #if DEBUG
         if self.debugSuppressPlaybackWindows { return }
       #endif
-      let host = NSHostingView(rootView: MiniPlayerContent(model: self).themeRevision())
+      let host = NSHostingView(rootView: MiniPlayerContent(model: self, coordinator: self.miniPlayer).themeRevision())
       self.miniPlayer.present(content: host, aspect: self.playbackAspect) { [weak self] key in
         self?.miniPlayerKey(key)
       }

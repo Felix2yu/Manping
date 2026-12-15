@@ -429,7 +429,7 @@ import ManpingCore
     AppModel.configurePlayerPreferences(player)
     // A fresh stream restarts the media clock; start a new chat timeline and batch window with it.
     danmakuAggregator.reset()
-    player.timeline = DanmakuTimeline(comments: [])
+    player.resetDanmakuTrack()
     loadedAt = Date()
     lastClock = -1
     stalledSince = nil

@@ -176,6 +176,9 @@ enum MpvParkingBudget {
   private(set) var playbackIntended = true
   var powerAssertionHeld: Bool { sleepGuard.held }
   var onExplicitPlay: (() -> Void)?
+  /// Playback restarted from zero after reaching the end (any play toggle, click or shortcut);
+  /// clears an end-of-playback prompt or auto-next countdown still on screen.
+  var onReplay: (() -> Void)?
   /// Fired once when playback actually enters the paused state. The watch reporter uses it to
   /// record the exact position instead of waiting for the next 30-second heartbeat.
   var onPause: (@MainActor () -> Void)?
@@ -287,6 +290,101 @@ enum MpvParkingBudget {
       timeline.setFilter(effectiveDanmakuFilter); timeline.setSpeed(danmakuSpeed)
       // The render thread draws from a published copy.
       surface?.danmakuTimelineChanged()
+    }
+  }
+  private struct LocalDanmakuEcho {
+    let comment: DanmakuComment
+    let submittedMilliseconds: Int64
+  }
+  private struct DanmakuMatchKey: Hashable {
+    let milliseconds: Int64
+    let mode: Int
+    let color: UInt32
+    let text: String
+  }
+  /// How often the VOD danmaku list is re-fetched while playback runs.
+  static let danmakuRefreshInterval: TimeInterval = 60
+  /// Comments sent by the local user during this media. Kept so a loaded or refreshed VOD
+  /// track still includes them.
+  private var localDanmaku: [LocalDanmakuEcho] = []
+  /// Server-delivered track last applied (without local echoes), so unchanged polls are free.
+  private var loadedDanmaku: [DanmakuComment]?
+  private var danmakuRefreshTask: Task<Void, Never>?
+  /// Starts a new empty track (another part/episode) and forgets the previous media's echoes.
+  func resetDanmakuTrack() {
+    danmakuRefreshTask?.cancel(); danmakuRefreshTask = nil
+    localDanmaku = []
+    loadedDanmaku = nil
+    timeline = DanmakuTimeline(comments: [])
+  }
+  /// Installs the fetched VOD track, keeping comments the sender echoed while it was loading.
+  func loadDanmakuTrack(_ comments: [DanmakuComment], raw: [DanmakuComment]? = nil) {
+    loadedDanmaku = comments
+    if let raw { dropLocalDanmakuPresent(in: raw) }
+    rebuildDanmakuTrack(with: comments)
+  }
+  private func rebuildDanmakuTrack(with comments: [DanmakuComment]) {
+    var track = DanmakuTimeline(comments: comments)
+    for echo in localDanmaku { track.insert(echo.comment) }
+    timeline = track
+  }
+  /// Echoes a comment the local user just sent. The VOD track is a snapshot fetched when the
+  /// media opened, so the new comment is inserted into the live track as well as remembered
+  /// for a later load or refresh.
+  @discardableResult
+  func insertLocalDanmaku(_ comment: DanmakuComment, submittedMilliseconds: Int64? = nil) -> Bool {
+    guard comment.time.isFinite, comment.time >= 0 else { return false }
+    var updated = timeline
+    guard updated.insert(comment) else { return false }
+    let submitted = submittedMilliseconds ?? Int64((comment.time * 1000).rounded())
+    localDanmaku.append(LocalDanmakuEcho(comment: comment, submittedMilliseconds: submitted))
+    timeline = updated
+    return true
+  }
+  private static func matchKey(time: Double, mode: Int, color: UInt32, text: String) -> DanmakuMatchKey {
+    DanmakuMatchKey(milliseconds: Int64((time * 1000).rounded()), mode: mode, color: color, text: text)
+  }
+  /// Drops a local echo once the server list carries the same comment, so a refresh never
+  /// shows it twice.
+  private func dropLocalDanmakuPresent(in raw: [DanmakuComment]) {
+    guard !localDanmaku.isEmpty, !raw.isEmpty else { return }
+    let keys = Set(raw.map { Self.matchKey(time: $0.time, mode: $0.mode, color: $0.color, text: $0.text) })
+    localDanmaku.removeAll { echo in
+      keys.contains(DanmakuMatchKey(milliseconds: echo.submittedMilliseconds,
+        mode: echo.comment.mode, color: echo.comment.color, text: echo.comment.text))
+    }
+  }
+  /// Applies one periodic VOD poll. An unchanged track is ignored; new comments rebuild the
+  /// track once with the server aggregate and the local echoes the server does not list yet.
+  func applyRefreshedDanmaku(_ raw: [DanmakuComment], displayed: [DanmakuComment]) {
+    let echoCount = localDanmaku.count
+    dropLocalDanmakuPresent(in: raw)
+    guard displayed != loadedDanmaku || localDanmaku.count != echoCount else { return }
+    loadedDanmaku = displayed
+    rebuildDanmakuTrack(with: displayed)
+  }
+  /// Periodically re-fetches the VOD danmaku list while playback is running. `fetch` returns
+  /// raw comments for this media; a new media reset or shutdown cancels the loop.
+  func startDanmakuRefresh(interval: TimeInterval = PlayerModel.danmakuRefreshInterval,
+    fetch: @escaping @Sendable () async throws -> [DanmakuComment]) {
+    danmakuRefreshTask?.cancel()
+    danmakuRefreshTask = nil
+    guard interval.isFinite, interval > 0 else { return }
+    danmakuRefreshTask = Task { [weak self] in
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+        guard let self, !Task.isCancelled else { return }
+        guard !self.paused, !self.eofReached, !self.terminalFailure else { continue }
+        let raw: [DanmakuComment]
+        do { raw = try await fetch() } catch is CancellationError { return } catch { continue }
+        guard !Task.isCancelled else { return }
+        let configuration = DanmakuBatchAggregator.Configuration.load(from: PerformanceEnvironment.defaults)
+        let displayed = await Task.detached(priority: .utility) {
+          DanmakuBatchAggregator.aggregate(raw, configuration: configuration)
+        }.value
+        guard !Task.isCancelled else { return }
+        self.applyRefreshedDanmaku(raw, displayed: displayed)
+      }
     }
   }
   private let queue = DispatchQueue(label: AppIdentity.bundleIdentifier + ".mpv.commands", qos: .userInitiated)
@@ -750,6 +848,8 @@ enum MpvParkingBudget {
     guard DebugUIFixtures.enabled else { return }
     eofReached = true
   }
+  /// Unit tests put a model without an engine into the end-of-media state.
+  func markPlaybackEnded() { eofReached = true }
   #endif
   func command(_ args: [String]) {
     if args == ["cycle", "pause"] { togglePause(); return }
@@ -972,11 +1072,23 @@ enum MpvParkingBudget {
   }
   func togglePause() {
     if browsingSuspended { requestPlay() }
+    else if eofReached, tracksDuration { replay() }
     else { set("pause", paused ? "no" : "yes") }
+  }
+  /// Restarts a finished VOD from its first frame. With keep-open mpv stays paused on the last
+  /// frame at EOF, so clearing pause alone leaves it parked there; seeking back to zero is what
+  /// actually starts the media again. Live streams have no end position to rewind to.
+  func replay() {
+    guard tracksDuration else { return }
+    onReplay?()
+    seek(0)
+    time = 0
+    set("pause", "no")
   }
   func shutdown() {
     guard !closing else { return }
     closing = true
+    danmakuRefreshTask?.cancel(); danmakuRefreshTask = nil
     sleepGuard.release()
     liveText.clear()
     // No callback points into UI. Stop both timers before freeing the render context.

@@ -470,7 +470,7 @@ struct DemoVideoSection: ViewModifier {
     let released = globalRect(panel.frame)
     pointer = CGPoint(x: released.minX + grab.x, y: released.minY + grab.y)
     // Released without ⌥: the panel snaps into the corner.
-    panel.onMoveEnded?(false)
+    panel.onDragEnded?(false)
     await pause(0.8)
     await move(to: CGPoint(x: pointer!.x + 160, y: pointer!.y + 150))
     await pause(1.6)

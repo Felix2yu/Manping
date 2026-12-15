@@ -74,6 +74,18 @@ final class CoreTests: XCTestCase {
     XCTAssertNotEqual(scrolling.lane, top.lane, "a top line never sits on a lane a scrolling line is using")
     XCTAssertEqual(visible.filter { $0.comment.mode == 4 }.map(\.lane), [0, 1])
   }
+  func testDanmakuTimelineInsertEchoesLocalCommentInTimeOrder() {
+    var timeline = DanmakuTimeline(
+      comments: [DanmakuComment(time: 1, text: "早"), DanmakuComment(time: 7, text: "晚")],
+      lanes: 4, duration: 8)
+    XCTAssertTrue(timeline.insert(DanmakuComment(time: 3, mode: 1, color: 0xff0000, text: "我发的")))
+    XCTAssertEqual(timeline.count, 3)
+    XCTAssertEqual(timeline.visible(at: 3.5).map(\.comment.text), ["早", "我发的"])
+    XCTAssertEqual(timeline.visible(at: 3.5).first { $0.comment.text == "我发的" }?.comment.color, 0xff0000)
+    XCTAssertFalse(timeline.insert(DanmakuComment(time: .nan, text: "无效")))
+    XCTAssertEqual(timeline.count, 3)
+    XCTAssertEqual(timeline.visible(at: 7.2).map(\.comment.text), ["早", "我发的", "晚"])
+  }
   func testAPIParsingRejectsInvalidAndAcceptsDASH() throws {
     XCTAssertThrowsError(try Video.parse(["title": "missing bvid"]))
     XCTAssertThrowsError(try PlaybackManifest.parse([:]))
