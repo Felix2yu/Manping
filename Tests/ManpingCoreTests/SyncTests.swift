@@ -283,6 +283,32 @@ final class SyncTests: XCTestCase {
     XCTAssertEqual(second.document.settings.count, 2, "the other key is carried through, not dropped")
   }
 
+  func testPublishWithoutNewContentLeavesTheFileAlone() throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(SyncWorkspace.fileName)
+    let publisher = SyncPublisher(fileURL: file)
+
+    let first = try publisher.publish(
+      document(settings: ["appTheme": setting(.text("深色"), 10)]), now: 100)
+    let before = try Data(contentsOf: file)
+
+    // Same payload, as another device sees it after pulling: no new revision, no new bytes.
+    let second = try publisher.publish(
+      document(revision: 0, writer: "b", settings: ["appTheme": setting(.text("深色"), 10)]),
+      now: 200)
+    XCTAssertTrue(second.hadRemote)
+    XCTAssertEqual(second.document, first.document)
+    XCTAssertEqual(try Data(contentsOf: file), before)
+
+    // A real change still writes.
+    let third = try publisher.publish(
+      document(revision: 0, writer: "b", settings: ["appTheme": setting(.text("浅色"), 300)]),
+      now: 300)
+    XCTAssertEqual(third.document.revision, first.document.revision + 1)
+    XCTAssertEqual(third.document.settings["appTheme"]?.value, .text("浅色"))
+  }
+
   func testReplaceIgnoresWhatIsAlreadyThere() throws {
     let folder = try temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }

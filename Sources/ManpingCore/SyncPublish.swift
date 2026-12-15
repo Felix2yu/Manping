@@ -30,6 +30,13 @@ public struct SyncPublisher: Sendable {
       if let remote, remote.document.appVariant != local.appVariant { throw SyncError.variantMismatch }
       let merged = remote.map { SyncMerge.merge(local: local, remote: $0.document, now: now) }
         ?? (document: local, conflicts: [])
+      // Merging always bumps revision and writtenAt; without this check two devices watching the
+      // folder would rewrite the file back and forth forever, and iCloud Drive would turn every
+      // bounce into a conflict copy. If the payload is unchanged, adopt the remote file as-is.
+      if let remote, merged.document.sameContent(as: remote.document) {
+        return SyncPublishResult(document: remote.document, conflicts: merged.conflicts,
+          hadRemote: true)
+      }
       return try write(merged.document, over: remote, writer: local, now: now,
         conflicts: merged.conflicts)
     }

@@ -196,6 +196,17 @@ public struct SyncDocument: Codable, Equatable, Sendable {
     return copy
   }
 
+  /// Same synced payload, ignoring the bookkeeping that changes on every write. Used to avoid
+  /// rewriting the file when merging brought nothing new from either side.
+  public func sameContent(as other: SyncDocument) -> Bool {
+    let left = normalized()
+    let right = other.normalized()
+    return left.schemaVersion == right.schemaVersion && left.appVariant == right.appVariant
+      && left.settings == right.settings && left.recommendationRules == right.recommendationRules
+      && left.hiddenVideos == right.hiddenVideos && left.danmakuSource == right.danmakuSource
+      && left.danmakuFlags == right.danmakuFlags && left.danmakuRules == right.danmakuRules
+  }
+
   /// Active entries, i.e. what the app actually applies.
   public var activeRecommendationRules: [RecommendationFilterRule] {
     recommendationRules.filter { !$0.deleted }.map(\.payload)
