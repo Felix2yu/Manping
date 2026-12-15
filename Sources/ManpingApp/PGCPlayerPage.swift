@@ -31,6 +31,7 @@ struct PGCPlayerPage: View {
   @State private var showingTriple = false
   @State private var coinCount = 1
   @State private var coinAlsoLike = false
+  @State private var actionFeedback: ActionFeedback?
   @Environment(\.colorScheme) private var scheme
   @State private var videoShot: VideoShot?
   init(model: AppModel, playback: PGCPlaybackModel, selection: PGCSelection) {
@@ -110,7 +111,13 @@ struct PGCPlayerPage: View {
       .sheet(isPresented: $showingFavorites) { favoriteSheet }
       .confirmationDialog("三连", isPresented: $showingTriple, titleVisibility: .visible) {
         Button("点赞、投币并收藏") {
-          if let aid = playback.episode?.aid { Task { await interactions.triple(aid: aid) { model.showingLogin = true } } }
+          guard let aid = playback.episode?.aid else { return }
+          Task {
+            let ok = await interactions.triple(aid: aid) { model.showingLogin = true }
+            guard ok else { return }
+            actionFeedback = .triple
+            chrome.activity()
+          }
         }
         Button("取消", role: .cancel) {}
       }
@@ -228,6 +235,17 @@ struct PGCPlayerPage: View {
             .task(id: sent) {
               try? await Task.sleep(for: .seconds(1.6))
               features.sentFeedback = nil
+            }
+        }
+      }
+      .overlay(alignment: .center) {
+        if let actionFeedback {
+          StageFeedbackBanner(text: actionFeedback.text, icon: actionFeedback.icon)
+            .padding(.bottom, 128)
+            .allowsHitTesting(false)
+            .task(id: actionFeedback) {
+              try? await Task.sleep(for: .seconds(1.4))
+              self.actionFeedback = nil
             }
         }
       }
@@ -422,11 +440,11 @@ struct PGCPlayerPage: View {
     VStack(alignment: .leading, spacing: 20) {
       GlassEffectContainer(spacing: 8) {
         HStack(spacing: 8) {
-          interactionButton(value: details.stats.likes, symbol: interactions.liked == true ? "hand.thumbsup.fill" : "hand.thumbsup", title: "点赞", selected: interactions.liked == true) {
+          interactionButton(value: details.stats.likes, icon: .symbol(interactions.liked == true ? "hand.thumbsup.fill" : "hand.thumbsup"), title: "点赞", selected: interactions.liked == true) {
             if let aid = playback.episode?.aid { Task { await interactions.like(aid: aid) { model.showingLogin = true } } }
           }
-          interactionButton(value: details.stats.coins, symbol: "circle.hexagongrid", title: "投币", selected: interactions.coined == true) { showingCoin = true }
-          interactionButton(value: details.stats.favorites, symbol: interactions.favorited == true ? "star.fill" : "star", title: "收藏", selected: interactions.favorited == true) {
+          interactionButton(value: details.stats.coins, icon: .coin, title: "投币", selected: interactions.coined == true) { showingCoin = true }
+          interactionButton(value: details.stats.favorites, icon: .symbol(interactions.favorited == true ? "star.fill" : "star"), title: "收藏", selected: interactions.favorited == true) {
             guard let aid = playback.episode?.aid else { return }
             Task { if await interactions.loadFolders(aid: aid, requiresLogin: { model.showingLogin = true }) { showingFavorites = true } }
           }
@@ -458,8 +476,8 @@ struct PGCPlayerPage: View {
       }.font(Theme.Font.caption2.monospacedDigit()).foregroundStyle(Theme.tertiaryText(scheme))
     }
   }
-  private func interactionButton(value: Int64?, symbol: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-    Button(action: action) { GlassTileLabel(symbol: symbol, value: value.map(count) ?? title) }
+  private func interactionButton(value: Int64?, icon: PlayerIcon, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) { GlassTileLabel(icon: icon, value: value.map(count) ?? title) }
       .buttonStyle(GlassTileButtonStyle(selected: selected)).help(title).accessibilityLabel(title)
   }
   private var coinSheet: some View {
@@ -472,7 +490,13 @@ struct PGCPlayerPage: View {
         Button("取消") { showingCoin = false }.buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
         Button("确认投币") {
           guard let aid = playback.episode?.aid else { return }
-          Task { await interactions.coin(aid: aid, count: coinCount, alsoLike: coinAlsoLike) { model.showingLogin = true }; showingCoin = false }
+          let count = coinCount
+          Task {
+            let sent = await interactions.coin(
+              aid: aid, count: count, alsoLike: coinAlsoLike) { model.showingLogin = true }
+            showingCoin = false
+            if sent { actionFeedback = .coins(count) }
+          }
         }.buttonStyle(AppButtonStyle(role: .primary)).keyboardShortcut(.defaultAction).disabled(interactions.busy)
       }
     }.padding(24).frame(width: 340).foregroundStyle(Theme.text(scheme))
@@ -489,12 +513,26 @@ struct PGCPlayerPage: View {
       HStack {
         Spacer()
         Button("取消") { showingFavorites = false }.buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
-        Button("保存") {
-          guard let aid = playback.episode?.aid else { return }
-          Task { if await interactions.saveFolders(aid: aid, requiresLogin: { model.showingLogin = true }) { showingFavorites = false } }
-        }.buttonStyle(AppButtonStyle(role: .primary)).keyboardShortcut(.defaultAction).disabled(interactions.busy || interactions.folders.isEmpty)
+        // 保存：回车确认；E 也能确认（E 是收藏的全局键，面板打开时归面板用）。
+        Button("保存") { saveFavoriteFolders() }
+          .buttonStyle(AppButtonStyle(role: .primary))
+          .keyboardShortcut(.defaultAction)
+          .disabled(interactions.busy || interactions.folders.isEmpty)
       }
     }.padding(24).frame(width: 360).foregroundStyle(Theme.text(scheme))
+      .modifier(SheetKeyConfirm(key: "e", action: saveFavoriteFolders))
+  }
+  /// 保存收藏夹：成功后收面板，并用与点赞、投币相同的浮层报告结果。
+  private func saveFavoriteFolders() {
+    guard let aid = playback.episode?.aid,
+      !interactions.busy, !interactions.folders.isEmpty else { return }
+    Task {
+      let ok = await interactions.saveFolders(aid: aid) { model.showingLogin = true }
+      guard ok else { return }
+      showingFavorites = false
+      actionFeedback = interactions.favorited == true ? .favorited : .unfavorited
+      chrome.activity()
+    }
   }
   private var episodes: some View {
     VStack(alignment: .leading, spacing: 8) {

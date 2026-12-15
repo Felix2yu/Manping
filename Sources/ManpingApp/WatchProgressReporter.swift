@@ -40,6 +40,7 @@ import Foundation
   func begin(_ next: Item, player: PlayerModel, identity: AuthSnapshot?) {
     if item != next { flush(); lastSent = nil }
     item = next; self.player = player; self.identity = identity; sessionID = UUID()
+    player.onPause = { [weak self] in self?.send(requirePlaying: false) }
     timer?.invalidate()
     timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.send(requirePlaying: true) }

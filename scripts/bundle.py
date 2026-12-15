@@ -215,9 +215,12 @@ def main():
             if path == ffmpeg_input: continue
             metadata = previous.get(item['source']) or previous_libraries.get(item['library'], {})
             source = pathlib.Path(item['source'])
-            if not {'formula', 'version'} <= metadata.keys() and source.is_relative_to(cellar):
+            # A Homebrew upgrade moves the keg to a new version directory. Reuse the old record
+            # only when the source path still matches; otherwise the Cellar path decides
+            # formula/version, so the lock never claims a version the bundled binary isn't.
+            if source.is_relative_to(cellar):
                 relative = source.relative_to(cellar)
-                metadata = {'formula': relative.parts[0], 'version': relative.parts[1]}
+                metadata = dict(metadata, formula=relative.parts[0], version=relative.parts[1])
             libraries.append(dict(metadata, **item))
         lock['libraries'] = libraries
         lock['mpvPatchedBuild'] = json.loads(mpv_manifest.read_text())

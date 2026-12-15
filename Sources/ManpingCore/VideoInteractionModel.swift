@@ -132,21 +132,22 @@ import Foundation
       try await service.setFollowing(mid: mid, following: target, expectedIdentity: snapshot)
     } success: { self.following = target }
   }
-  public func coin(aid: Int64, count: Int, alsoLike: Bool, requiresLogin: @escaping () -> Void = {}) async {
-    guard (1...2).contains(count) else { return }
-    _ = await perform(aid: aid, requiresLogin: requiresLogin) { [service] snapshot in
+  /// 返回是否提交成功，好让页面用与点赞相同的浮层反馈，而不是再弹一个要手动关闭的对话框。
+  @discardableResult public func coin(aid: Int64, count: Int, alsoLike: Bool,
+    requiresLogin: @escaping () -> Void = {}) async -> Bool {
+    guard (1...2).contains(count) else { return false }
+    return await perform(aid: aid, requiresLogin: requiresLogin) { [service] snapshot in
       try await service.coinVideo(aid: aid, count: count, alsoLike: alsoLike, expectedIdentity: snapshot)
     } success: {
       if alsoLike { self.liked = true }
-      self.message = "已投 \(count) 枚硬币"
     }
   }
-  public func triple(aid: Int64, requiresLogin: @escaping () -> Void = {}) async {
-    _ = await perform(aid: aid, requiresLogin: requiresLogin) { [service] snapshot in
+  /// 返回是否提交成功，好让页面用与点赞相同的浮层反馈，而不是再弹一个要手动关闭的对话框。
+  @discardableResult public func triple(aid: Int64, requiresLogin: @escaping () -> Void = {}) async -> Bool {
+    await perform(aid: aid, requiresLogin: requiresLogin) { [service] snapshot in
       try await service.tripleVideo(aid: aid, expectedIdentity: snapshot)
     } success: {
       self.liked = true; self.favorited = true
-      self.message = "已完成点赞、投币和收藏"
     }
   }
   public func loadFolders(aid: Int64, requiresLogin: @escaping () -> Void = {}) async -> Bool {

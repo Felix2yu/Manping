@@ -63,16 +63,17 @@ struct VideoContextMenu: View {
       Button("小窗播放") { actions.playCompact(video) }
       Button("在独立窗口播放") { actions.playDetached(video) }
       if let aid = video.aid, aid > 0 {
+        let added = viewLater?.isAdded(aid) == true
         Button { actions.addViewLater(video) } label: {
-          Label("加入稍后再看", systemImage: "clock")
-        }.disabled(viewLater?.isBusy(aid) == true)
+          Label(added ? "已加入稍后再看" : "加入稍后再看",
+                systemImage: added ? "checkmark.circle" : "clock")
+        }.disabled(added || viewLater?.isBusy(aid) == true)
       }
       Divider()
     }
     if let viewLater, let aid = video.aid, let error = viewLater.error(for: aid) {
       Text(error).foregroundStyle(.red)
     }
-    if let notice = viewLater?.notice { Text(notice).foregroundStyle(Theme.accent) }
     if let actions, let url = CardActions.webURL(video) {
       Button("拷贝链接") { actions.copyWebLink(url) }
       Button("在浏览器中打开") { actions.openWeb(url) }
@@ -237,7 +238,7 @@ struct VideoCard: View {
       Button(action: action) {
         VStack(alignment: .leading, spacing: Theme.cardTitleGap) {
           VideoCover(url: video.cover, duration: video.duration, views: video.views, viewsText: video.viewsText,
-            recommendationReason: video.recommendationReason, bvid: video.bvid)
+            recommendationReason: video.recommendationReason, bvid: video.watchBVID)
           Text(video.title).font(Theme.Font.headline).foregroundStyle(Theme.text(scheme))
             .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -39,6 +39,7 @@ struct VideoDetailPage: View {
   @State private var partsShown = false
   @State private var videoShot: VideoShot?
   @State private var likeFeedback: LikeFeedback?
+  @State private var actionFeedback: ActionFeedback?
 
   private enum LikeFeedback: Equatable {
     case liked, unliked
@@ -193,7 +194,12 @@ struct VideoDetailPage: View {
     ) {
       Button("确认三连") {
         guard let aid = details?.video.aid, aid > 0 else { return }
-        Task { await interactions.triple(aid: aid) { model.showingLogin = true } }
+        Task {
+          let ok = await interactions.triple(aid: aid) { model.showingLogin = true }
+          guard ok else { return }
+          actionFeedback = .triple
+          chrome.activity()
+        }
       }
     }
     // A login request from inside a sheet would be blocked by that sheet: close it first.
@@ -334,6 +340,17 @@ struct VideoDetailPage: View {
             .task(id: likeFeedback) {
               try? await Task.sleep(for: .seconds(1.4))
               self.likeFeedback = nil
+            }
+        }
+      }
+      .overlay(alignment: .center) {
+        if let actionFeedback {
+          StageFeedbackBanner(text: actionFeedback.text, icon: actionFeedback.icon)
+            .padding(.bottom, 80)
+            .allowsHitTesting(false)
+            .task(id: actionFeedback) {
+              try? await Task.sleep(for: .seconds(1.4))
+              self.actionFeedback = nil
             }
         }
       }
@@ -485,15 +502,22 @@ struct VideoDetailPage: View {
     }
     return Binding(get: { !sidebarHidden }, set: { sidebarHidden = !$0 })
   }
+  private func viewLaterAdded(_ aid: Int64?) -> Bool {
+    guard let aid else { return false }
+    return viewLater?.isAdded(aid) == true
+  }
   @ViewBuilder private var extraMenuItems: some View {
     let aid = details?.video.aid ?? video.aid
     Divider()
     Button {
-      guard let aid, aid > 0 else { return }
+      guard let aid, aid > 0, !viewLaterAdded(aid) else { return }
       Task { await model.viewLaterActions.add(aid) { model.showingLogin = true } }
     } label: {
-      Label("加入稍后再看", systemImage: "clock")
-    }.disabled(aid == nil || aid.map { $0 <= 0 || viewLater?.isBusy($0) == true } == true)
+      Label(viewLaterAdded(aid) ? "已加入稍后再看" : "加入稍后再看",
+            systemImage: viewLaterAdded(aid) ? "checkmark.circle" : "clock")
+    }.disabled(aid == nil || aid.map {
+      $0 <= 0 || viewLaterAdded($0) || viewLater?.isBusy($0) == true
+    } == true)
     #if DEBUG
     if model.usesUIFixtures && model.playbackQueue.count > 0 {
       Divider()
@@ -600,18 +624,18 @@ struct VideoDetailPage: View {
         HStack(spacing: 8) {
           operation(
             "点赞", value: details.stats.like,
-            icon: interactions.liked == true ? "hand.thumbsup.fill" : "hand.thumbsup"
+            icon: .symbol(interactions.liked == true ? "hand.thumbsup.fill" : "hand.thumbsup")
           ) {
             toggleLike()
           }
-          operation("投币", value: details.stats.coin, icon: "circle.hexagongrid") {
+          operation("投币", value: details.stats.coin, icon: .coin) {
             coinCount = 1
             coinAlsoLike = true
             showingCoin = true
           }
           operation(
             "收藏", value: details.stats.favorite,
-            icon: interactions.favorited == true ? "star.fill" : "star"
+            icon: .symbol(interactions.favorited == true ? "star.fill" : "star")
           ) {
             guard let aid = details.video.aid, aid > 0 else { return }
             Task {
@@ -619,14 +643,18 @@ struct VideoDetailPage: View {
             }
           }
           Button {
-            guard let aid = details.video.aid, aid > 0 else { return }
+            guard let aid = details.video.aid, aid > 0, !viewLaterAdded(aid) else { return }
             Task { await model.viewLaterActions.add(aid) { model.showingLogin = true } }
           } label: {
-            GlassTileLabel(symbol: "clock", value: "稍后再看")
+            GlassTileLabel(symbol: viewLaterAdded(details.video.aid) ? "checkmark.circle" : "clock",
+                           value: viewLaterAdded(details.video.aid) ? "已加入" : "稍后再看")
           }.buttonStyle(GlassTileButtonStyle())
-            .help("加入稍后再看").accessibilityLabel("加入稍后再看")
+            .help(viewLaterAdded(details.video.aid) ? "已加入稍后再看" : "加入稍后再看")
+            .accessibilityLabel(viewLaterAdded(details.video.aid) ? "已加入稍后再看" : "加入稍后再看")
             .disabled(details.video.aid == nil || viewLater == nil
-              || details.video.aid.map { viewLater?.isBusy($0) == true } == true)
+              || details.video.aid.map {
+                viewLaterAdded($0) || viewLater?.isBusy($0) == true
+              } == true)
           Button { showingTriple = true } label: { GlassTileLabel(symbol: "sparkles", value: "三连") }
             .buttonStyle(GlassTileButtonStyle()).help("三连：点赞、投币并收藏").accessibilityLabel("三连")
             .disabled(details.video.aid == nil || interactions.busy)
@@ -634,9 +662,6 @@ struct VideoDetailPage: View {
       }
       if let aid = details.video.aid, let viewLater, let error = viewLater.error(for: aid) {
         InlineErrorText(message: error)
-      }
-      if let notice = viewLater?.notice {
-        Text(notice).font(Theme.Font.caption).foregroundStyle(Theme.accentText(scheme))
       }
       HStack(spacing: 16) {
         Text("AV \(details.video.aid.map(String.init) ?? "—")")
@@ -646,12 +671,12 @@ struct VideoDetailPage: View {
     }.disabled(model.usesUIFixtures)
   }
 
-  private func operation(_ title: String, value: Int, icon: String, action: @escaping () -> Void)
+  private func operation(_ title: String, value: Int, icon: PlayerIcon, action: @escaping () -> Void)
     -> some View
   {
     let active = (title == "点赞" && interactions.liked == true) || (title == "收藏" && interactions.favorited == true)
     return Button(action: action) {
-      GlassTileLabel(symbol: icon, value: title == "点赞" && interactions.liked == nil ? "…" : count(value))
+      GlassTileLabel(icon: icon, value: title == "点赞" && interactions.liked == nil ? "…" : count(value))
     }.buttonStyle(GlassTileButtonStyle(selected: active))
       .help(title).accessibilityLabel(title).accessibilityValue(count(value))
       .disabled(details?.video.aid == nil || interactions.busy ||
@@ -878,10 +903,12 @@ struct VideoDetailPage: View {
         Button("取消") { showingCoin = false }.buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
         Button("确认投币") {
           guard let aid = details?.video.aid, aid > 0 else { return }
+          let count = coinCount
           Task {
-            await interactions.coin(
-              aid: aid, count: coinCount, alsoLike: coinAlsoLike) { model.showingLogin = true }
+            let sent = await interactions.coin(
+              aid: aid, count: count, alsoLike: coinAlsoLike) { model.showingLogin = true }
             if !interactions.busy { showingCoin = false }
+            if sent { actionFeedback = .coins(count) }
           }
         }.buttonStyle(AppButtonStyle(role: .primary)).keyboardShortcut(.defaultAction).disabled(interactions.busy)
       }
@@ -912,14 +939,26 @@ struct VideoDetailPage: View {
       HStack {
         Spacer()
         Button("取消") { showingFavorites = false }.buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
-        Button("保存") {
-          guard let aid = details?.video.aid, aid > 0 else { return }
-          Task {
-            if await interactions.saveFolders(aid: aid, requiresLogin: { model.showingLogin = true }) { showingFavorites = false }
-          }
-        }.buttonStyle(AppButtonStyle(role: .primary)).keyboardShortcut(.defaultAction).disabled(interactions.busy || interactions.folders.isEmpty)
+        // 保存：回车确认；E 也能确认（E 是收藏的全局键，面板打开时归面板用）。
+        Button("保存") { saveFavoriteFolders() }
+          .buttonStyle(AppButtonStyle(role: .primary))
+          .keyboardShortcut(.defaultAction)
+          .disabled(interactions.busy || interactions.folders.isEmpty)
       }
     }.padding(24).frame(width: 360)
+      .modifier(SheetKeyConfirm(key: "e", action: saveFavoriteFolders))
+  }
+  /// 保存收藏夹：成功后收面板，并用与点赞、投币相同的浮层报告结果。
+  private func saveFavoriteFolders() {
+    guard let aid = details?.video.aid, aid > 0,
+      !interactions.busy, !interactions.folders.isEmpty else { return }
+    Task {
+      let ok = await interactions.saveFolders(aid: aid) { model.showingLogin = true }
+      guard ok else { return }
+      showingFavorites = false
+      actionFeedback = interactions.favorited == true ? .favorited : .unfavorited
+      chrome.activity()
+    }
   }
 
   private func clock(_ value: Double) -> String {

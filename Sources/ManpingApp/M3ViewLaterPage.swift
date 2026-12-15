@@ -16,6 +16,7 @@ struct M3ViewLaterPage: View {
   @State private var pendingAction: CollectionActionsModel.PendingAction?
   @State private var playbackError: String?
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.watchHistory) private var watchHistory
   init(model: AppModel) {
     self.model = model
     _collection = StateObject(wrappedValue: CollectionActionsModel(model: model, page: .later))
@@ -24,6 +25,7 @@ struct M3ViewLaterPage: View {
       // The 冷库 tab only exists once bili-history is configured; a fixture probe asks
       // for it directly so the layout can be captured without touching preferences.
       if DebugUIFixtures.laterBacklog { _source = State(initialValue: .backlog) }
+      if DebugUIFixtures.laterBacklogSelection { _source = State(initialValue: .backlog) }
     #endif
   }
   var body: some View {
@@ -38,8 +40,8 @@ struct M3ViewLaterPage: View {
         refreshing: isRefreshing, refresh: refresh) { toolbarActions }
       .overlay {
         if source == .account, let pendingAction {
-          M3CollectionConfirmation(title: pendingAction.clearsAll ? "清空稍后再看？" : "移除 \(pendingAction.count) 个视频？",
-            detail: pendingAction.clearsAll ? "这会移除账号中的全部稍后再看视频，包括尚未加载的内容。" : "所选视频将从稍后再看中移除。",
+          M3CollectionConfirmation(title: pendingAction.clearsAll ? "清空稍后再看？" : pendingAction.removesWatched ? "移除 \(pendingAction.count) 个已看视频？" : "移除 \(pendingAction.count) 个视频？",
+            detail: pendingAction.clearsAll ? "这会移除账号中的全部稍后再看视频，包括尚未加载的内容。" : pendingAction.removesWatched ? "这些视频已看完或播放进度至少 50%，将从稍后再看中移除。" : "所选视频将从稍后再看中移除。",
             actionTitle: pendingAction.clearsAll ? "清空" : "移除") {
               let confirmed = pendingAction
               self.pendingAction = nil
@@ -78,6 +80,10 @@ struct M3ViewLaterPage: View {
         collection.playLoaded { await open($0) }
       }, dismiss: collection.dismissPlayAllNotice)
     }
+    if let notice = collection.watchScanNotice {
+      InlineErrorText(message: notice).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24).padding(.vertical, 8)
+    }
     M3CollectionResults(collection: collection, model: model, emptyTitle: "稍后再看是空的", performanceTarget: "later") {
       pendingAction = collection.prepareRemoval([$0])
     }
@@ -103,8 +109,25 @@ struct M3ViewLaterPage: View {
       }
       .disabled(backlog.isBusy || backlog.unsupported)
       .help("把 BV 号或视频链接粘进来，先落到冷库，有名额时同时加进官方列表。")
+      M3CollectionButton(title: backlog.isSelecting ? "退出多选" : "多选", icon: "checkmark.square",
+        selected: backlog.isSelecting, toolbar: true) {
+          backlog.toggleSelectionMode()
+        }
+        .disabled(backlog.items.isEmpty || backlog.isMutating)
+        .help("勾选还在官方列表里的视频，批量把名额腾出来。")
     } else {
       M3PlayAllButton(collection: collection) { playAll() }
+      M3CollectionButton(title: collection.isScanningWatched ? "扫描中…" : "移除已看",
+        icon: collection.isScanningWatched ? "hourglass" : "eye.slash", toolbar: true) {
+          Task {
+            if let action = await collection.prepareWatchedRemoval(watchHistory: watchHistory) {
+              pendingAction = action
+            }
+          }
+        }
+        .disabled(collection.entries.isEmpty || collection.isLoading
+          || collection.isMutating || collection.isScanningWatched)
+        .help("从整份稍后再看列表移除已看视频：已看完或播放进度至少 50%。")
       M3CollectionFilterMenus(collection: collection)
       M3CollectionButton(title: collection.isSelecting ? "退出多选" : "多选", icon: "checkmark.square", selected: collection.isSelecting, toolbar: true) {
         collection.toggleSelectionMode()

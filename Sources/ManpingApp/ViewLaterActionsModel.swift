@@ -5,7 +5,9 @@ import ManpingCore
 @MainActor final class ViewLaterActionsModel: ObservableObject {
   @Published private(set) var busyAIDs: Set<Int64> = []
   @Published private(set) var errors: [Int64: String] = [:]
-  @Published private(set) var notice: String?
+  /// AIDs this app successfully added in the current session. Keyed by aid so the menu marks only
+  /// the video it applies to, instead of showing a global toast on every card in the grid.
+  @Published private(set) var addedAIDs: Set<Int64> = []
   private let service: BiliService
   private var task: Task<Void, Never>?
   private var observer: Task<Void, Never>?
@@ -23,7 +25,7 @@ import ManpingCore
         previous = event
         if changed {
           self.generation = UUID(); self.task?.cancel(); self.task = nil
-          self.busyAIDs = []; self.errors = [:]; self.notice = nil
+          self.busyAIDs = []; self.errors = [:]; self.addedAIDs = []
         }
       }
     }
@@ -31,11 +33,12 @@ import ManpingCore
   deinit { task?.cancel(); observer?.cancel() }
 
   func isBusy(_ aid: Int64) -> Bool { busyAIDs.contains(aid) }
+  func isAdded(_ aid: Int64) -> Bool { addedAIDs.contains(aid) }
   func error(for aid: Int64) -> String? { errors[aid] }
   func add(_ aid: Int64, requiresLogin: @escaping () -> Void) async {
-    guard aid > 0, !busyAIDs.contains(aid) else { return }
+    guard aid > 0, !busyAIDs.contains(aid), !addedAIDs.contains(aid) else { return }
     let revision = generation
-    busyAIDs.insert(aid); errors[aid] = nil; notice = nil
+    busyAIDs.insert(aid); errors[aid] = nil
     let task = Task { @MainActor [weak self, service] in
       guard let self else { return }
       do {
@@ -45,7 +48,7 @@ import ManpingCore
         let current = await service.authSnapshot()
         try Task.checkCancellation()
         guard self.generation == revision, self.sameIdentity(expected, current) else { return }
-        self.notice = "已加入稍后再看"
+        self.addedAIDs.insert(aid)
       } catch {
         guard self.generation == revision else { return }
         if let value = error as? AuthFailure, case .needsLogin = value { requiresLogin() }

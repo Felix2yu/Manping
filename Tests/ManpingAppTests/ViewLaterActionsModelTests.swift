@@ -58,12 +58,12 @@ private actor ViewLaterTestTransport: AuthTransport {
     await model.add(8) { requestedLogin = true }
     XCTAssertTrue(requestedLogin)
     XCTAssertTrue(model.busyAIDs.isEmpty)
-    XCTAssertNil(model.notice)
+    XCTAssertTrue(model.addedAIDs.isEmpty)
     let requests = await transport.requests
     XCTAssertTrue(requests.isEmpty)
   }
 
-  func testConcurrentClicksSendOnceAndSuccessReportsNotice() async throws {
+  func testConcurrentClicksSendOnceAndMarksOnlyThatVideoAdded() async throws {
     let transport = ViewLaterTestTransport(held: true)
     let model = ViewLaterActionsModel(service: try await service(transport, authenticated: true))
     let first = Task { await model.add(8) {} }
@@ -73,11 +73,12 @@ private actor ViewLaterTestTransport: AuthTransport {
     await transport.release()
     await first.value
     await model.add(8) {}
-    XCTAssertEqual(model.notice, "已加入稍后再看")
+    XCTAssertTrue(model.isAdded(8))
+    XCTAssertFalse(model.isAdded(9))
     XCTAssertFalse(model.isBusy(8))
     XCTAssertNil(model.error(for: 8))
     let requests = await transport.requests
-    XCTAssertEqual(requests.count, 2)
+    XCTAssertEqual(requests.count, 1)
     XCTAssertTrue(requests.allSatisfy { $0.url?.path == "/x/v2/history/toview/add" })
   }
 
@@ -87,7 +88,7 @@ private actor ViewLaterTestTransport: AuthTransport {
     var requestedLogin = false
     await model.add(0) { requestedLogin = true }
     XCTAssertFalse(requestedLogin)
-    XCTAssertNil(model.notice)
+    XCTAssertTrue(model.addedAIDs.isEmpty)
     let requests = await transport.requests
     XCTAssertTrue(requests.isEmpty)
   }

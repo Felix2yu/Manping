@@ -48,6 +48,9 @@ enum ViewLaterBacklogSheet: Identifiable {
   /// modifiers on one view fight each other, so both live behind this single value.
   @Published var sheet: ViewLaterBacklogSheet?
   @Published var importText = ""
+  /// 多选只在「还在官方列表」的行上开勾选圈：批量移出对其余状态没有意义。
+  @Published private(set) var isSelecting = false
+  @Published private(set) var selected: Set<String> = []
 
   private let service: ClientHistoryService
   private var generation = UUID()
@@ -59,6 +62,12 @@ enum ViewLaterBacklogSheet: Identifiable {
   var isEmpty: Bool { items.isEmpty }
   var isEmptyBecauseOfCriteria: Bool { !appliedKeyword.isEmpty || filter != .all }
   var isBusy: Bool { isMutating || isSyncing || isImporting }
+  /// The selected rows that can actually give up their official slot; the batch uses
+  /// this rather than `selected`, so a cold row in the selection is never sent.
+  var evictableSelected: [String] {
+    items.filter { $0.inHotList && selected.contains($0.bvid) }.map(\.bvid)
+  }
+  var selectableIDs: [String] { items.filter(\.inHotList).map(\.bvid) }
   /// 待回补 hint: rows sitting in the冷库 that the user can pull back.
   var coldCount: Int { stats?.coldCount ?? 0 }
 
@@ -75,6 +84,7 @@ enum ViewLaterBacklogSheet: Identifiable {
     generation = UUID()
     let revision = generation
     isLoading = true; error = nil; actionError = nil; unsupported = false
+    selected.removeAll()
     do {
       let stats = try await service.viewLaterBacklogStats()
       guard generation == revision else { return }
@@ -164,6 +174,7 @@ enum ViewLaterBacklogSheet: Identifiable {
     let revision = generation
     items = []; total = 0; hasMore = false; nextPage = 1
     isLoading = true; error = nil; actionError = nil
+    selected.removeAll()
     await loadPage(1, revision: revision)
     guard generation == revision else { return }
     isLoading = false
@@ -182,6 +193,59 @@ enum ViewLaterBacklogSheet: Identifiable {
     guard item.inHotList else { return }
     await mutate(item.bvid, verb: "移出") { [service] in
       try await service.evictViewLaterBacklog([item.bvid])
+    }
+  }
+
+  // MARK: 多选
+
+  func toggleSelectionMode() {
+    guard !isBusy else { return }
+    isSelecting.toggle()
+    if !isSelecting { selected.removeAll() }
+    actionError = nil
+  }
+
+  func toggle(_ bvid: String) {
+    guard isSelecting else { return }
+    if selected.contains(bvid) { selected.remove(bvid) } else { selected.insert(bvid) }
+  }
+
+  func selectAllLoaded() { selected = Set(selectableIDs) }
+
+  /// 批量移出: the server takes BV ids in one array, but a long selection would ride a
+  /// single request well past its timeout, so it goes 100 at a time and reports once.
+  func evictSelected() async {
+    let ids = evictableSelected
+    guard !ids.isEmpty, !isMutating, !isSyncing else { return }
+    isMutating = true; actionError = nil; notice = nil
+    defer { isMutating = false }
+    var success = 0, failed = 0, reason = ""
+    var failure: Error?
+    var start = 0
+    while start < ids.count {
+      let chunk = Array(ids[start..<min(start + 100, ids.count)])
+      do {
+        let result = try await service.evictViewLaterBacklog(chunk)
+        applyRows(result)
+        success += result.success; failed += result.failed
+        if reason.isEmpty { reason = result.results.first(where: { !$0.ok })?.reason ?? "" }
+      } catch {
+        failure = error
+        break
+      }
+      start += 100
+    }
+    isSelecting = false; selected.removeAll()
+    await refreshStatsOnly()
+    if let failure {
+      if ClientHistoryService.isUnsupported(failure) { unsupported = true } else { actionError = message(failure) }
+      return
+    }
+    if failed > 0 {
+      actionError = reason.isEmpty
+        ? "移出 \(success) 个，\(failed) 个没成功。" : "移出 \(success) 个，\(failed) 个没成功：\(reason)"
+    } else {
+      notice = success > 1 ? "移出 \(success) 个视频。" : "已移出。"
     }
   }
 
@@ -289,15 +353,21 @@ enum ViewLaterBacklogSheet: Identifiable {
     }
   }
 
-  /// Moves the rows the server reported. A 补回 that had to free a slot also says
-  /// which videos went back to the cold pool; those rows change too, so the list on
-  /// screen never disagrees with the server about where a video is.
-  private func apply(_ result: ViewLaterBacklogMutation, verb: String) {
+  /// The state moves a mutation reports, without any user-facing message: a batch runs
+  /// several calls and reports once for all of them.
+  private func applyRows(_ result: ViewLaterBacklogMutation) {
     for row in result.results {
       guard let state = row.state else { continue }
       update(row.bvid) { item in item.stateRaw = state }
     }
     for bvid in result.evicted { update(bvid) { $0.stateRaw = ViewLaterBacklogState.cold.rawValue } }
+  }
+
+  /// Moves the rows the server reported. A 补回 that had to free a slot also says
+  /// which videos went back to the cold pool; those rows change too, so the list on
+  /// screen never disagrees with the server about where a video is.
+  private func apply(_ result: ViewLaterBacklogMutation, verb: String) {
+    applyRows(result)
     let failures = result.results.filter { !$0.ok }
     if let reason = failures.first?.reason, !reason.isEmpty {
       actionError = "\(verb)失败：\(reason)"

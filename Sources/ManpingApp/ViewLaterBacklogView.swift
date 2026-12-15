@@ -12,6 +12,7 @@ struct ViewLaterBacklogView: View {
   @ObservedObject var model: ViewLaterBacklogModel
   @ObservedObject var app: AppModel
   @Environment(\.colorScheme) private var scheme
+  @State private var confirmEvictCount: Int?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -25,11 +26,31 @@ struct ViewLaterBacklogView: View {
         }
         filterBar
         notices
+        if model.isSelecting { selectionBar }
         if model.isSyncing { syncBar }
         content
       }
     }
     .foregroundStyle(Theme.text(scheme))
+    #if DEBUG
+      // Screenshot hook only: the batch bar and the勾选圈 need a captured state, and a card
+      // cannot be hovered or clicked by the snapshot runner.
+      .onChange(of: model.items.count, initial: true) { _, count in
+        guard DebugUIFixtures.laterBacklogSelection, count > 0, model.selected.isEmpty else { return }
+        if !model.isSelecting { model.toggleSelectionMode() }
+        for item in model.items.filter(\.inHotList).prefix(2) { model.toggle(item.bvid) }
+      }
+    #endif
+    .overlay {
+      if let count = confirmEvictCount {
+        M3CollectionConfirmation(title: "移出 \(count) 个视频？",
+          detail: "这些视频会从官方稍后再看腾出，仍然留在冷库，之后可以补回。",
+          actionTitle: "移出") {
+            confirmEvictCount = nil
+            Task { await model.evictSelected() }
+          } cancel: { confirmEvictCount = nil }
+      }
+    }
     .sheet(item: $model.sheet) { sheet in
       switch sheet {
       case .meta(let item):
@@ -77,6 +98,29 @@ struct ViewLaterBacklogView: View {
       }.appMenuStyle(toolbar: true).disabled(model.isBusy || model.isEmpty)
         .help("台账在服务器上排序，翻页也保持同一顺序")
     }
+  }
+
+  /// 多选只移出官方列表里那一部分：冷库、已看完、失效的行没有名额可让，勾选圈
+  /// 也就不出现，所以这里只报「可移出」的数量，不会给出做不到的承诺。
+  private var selectionBar: some View {
+    HStack(spacing: 12) {
+      M3CollectionButton(title: "全选已加载", icon: "checkmark.square") { model.selectAllLoaded() }
+        .disabled(model.selectableIDs.isEmpty || model.isMutating)
+      Text(selectionSummary).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+      Spacer(minLength: 8)
+      M3CollectionButton(title: "移出所选", icon: "arrow.down.to.line", destructive: true) {
+        confirmEvictCount = model.evictableSelected.count
+      }.disabled(model.evictableSelected.isEmpty || model.isMutating)
+      M3CollectionButton(title: "退出多选", icon: "xmark") { model.toggleSelectionMode() }
+    }.padding(.horizontal, Theme.gridPadding).padding(.vertical, 8)
+      .background(Theme.selectedFill(scheme).opacity(0.5))
+  }
+
+  private var selectionSummary: String {
+    let evictable = model.evictableSelected.count
+    if model.selected.isEmpty { return "点封面左上角的圆圈选择视频" }
+    if evictable == model.selected.count { return "已选 \(evictable) 项" }
+    return "已选 \(model.selected.count) 项 · 可移出 \(evictable)"
   }
 
   @ViewBuilder private var notices: some View {
@@ -129,32 +173,37 @@ struct ViewLaterBacklogView: View {
       }
     } else {
       ScrollView {
-        LazyVStack(spacing: 0) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.gridMinimum), spacing: Theme.gridSpacing)],
+          spacing: Theme.gridSpacing)
+        {
           ForEach(model.items) { item in
-            ViewLaterBacklogRow(item: item,
+            ViewLaterBacklogCard(item: item,
               busy: model.busyBVID == item.bvid,
+              selecting: model.isSelecting,
+              selected: model.selected.contains(item.bvid),
               open: { app.open(item.video) },
               restore: { Task { await model.restore(item) } },
               evict: { Task { await model.evict(item) } },
               consume: { Task { await model.consume(item) } },
               pin: { Task { await model.togglePin(item) } },
-              edit: { model.beginEditing(item) })
-            if item.id != model.items.last?.id { Hairline() }
+              edit: { model.beginEditing(item) },
+              toggleSelect: { model.toggle(item.bvid) })
           }
-          if let error = model.error, !error.isEmpty {
-            VStack(spacing: 8) {
-              InlineErrorText(message: error)
-              Button("重试") { Task { await model.loadNext() } }.buttonStyle(AppButtonStyle(size: .small))
-            }.padding(16)
-          } else if model.hasMore {
-            LoadMoreFooter(isLoading: model.isLoading, autoLoad: true) { Task { await model.loadNext() } }
-          }
-        }.performanceScrollTarget(target: "watchlater-backlog")
-      }
-      .performanceScrollProbe(page: "watchlater-backlog")
-      .prefetchOnScroll(enabled: model.hasMore && !model.isLoading && !model.isBusy && model.error == nil) {
-        Task { await model.loadNext() }
-      }
+        }.cardGridContent().padding(Theme.gridPadding)
+          .performanceScrollTarget(target: "watchlater-backlog")
+        if let error = model.error, !error.isEmpty {
+          VStack(spacing: 8) {
+            InlineErrorText(message: error)
+            Button("重试") { Task { await model.loadNext() } }.buttonStyle(AppButtonStyle(size: .small))
+          }.padding(16)
+        } else if model.hasMore {
+          LoadMoreFooter(isLoading: model.isLoading, autoLoad: true) { Task { await model.loadNext() } }
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity).cardGrid()
+        .performanceScrollProbe(page: "watchlater-backlog")
+        .prefetchOnScroll(enabled: model.hasMore && !model.isLoading && !model.isBusy && model.error == nil) {
+          Task { await model.loadNext() }
+        }
     }
   }
 }
@@ -230,148 +279,122 @@ private struct ViewLaterCapacityBar: View {
   }
 }
 
-// MARK: - 行
+// MARK: - 卡片
 
-private struct ViewLaterBacklogRow: View {
+/// The ledger drawn as a card: the same `VideoCard` the official list uses, plus the two
+/// things a 台账 row knows and a feed does not — where the video currently sits, and how
+/// often it has been rotated. The counters appear on the cover only when they are not
+/// zero: most rows never went through a rotation, and a permanent pair of zeroes would be
+/// the one thing on this page that carries no information.
+private struct ViewLaterBacklogCard: View {
   let item: ViewLaterBacklogItem
   let busy: Bool
+  let selecting: Bool
+  let selected: Bool
   let open: () -> Void
   let restore: () -> Void
   let evict: () -> Void
   let consume: () -> Void
   let pin: () -> Void
   let edit: () -> Void
+  let toggleSelect: () -> Void
   @Environment(\.colorScheme) private var scheme
+  /// `VideoCard` already wears the card's `cardHover`; a second one here would register the
+  /// same frame twice and lift the card by 4 pt. The hover state is read from its preference
+  /// instead, the same way the remove button on a collection card does it.
   @State private var hovering = false
 
   var body: some View {
-    HStack(alignment: .center, spacing: 12) {
-      cover
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 6) {
-          Text(item.title).font(Theme.Font.body).lineLimit(1)
-            .foregroundStyle(item.isPlayable ? Theme.text(scheme) : Theme.secondaryText(scheme))
-          if item.isPinned {
-            Image(systemName: "pin.fill").font(.system(size: 9))
-              .foregroundStyle(Theme.accentText(scheme)).help("已置顶：自动腾位会跳过")
-          }
-        }
-        metaLine
-        if !item.tags.isEmpty || !item.note.isEmpty { tagsLine }
+    ZStack(alignment: .topLeading) {
+      VideoCard(video: item.video, action: { if item.isPlayable { open() } },
+        menuExtra: AnyView(menu), dateText: VideoCard.addedText(item.addedAt))
+        .opacity(dim)
+      // 多选时角标让位给勾选圈：能勾的都是热区行，角标只会在说同一件事。
+      if selecting, item.inHotList { selectMark } else { marks }
+      if busy {
+        ProgressView().controlSize(.small).padding(8)
+          .frame(maxWidth: .infinity, alignment: .trailing)
+      } else if hovering, !selecting {
+        hoverActions
       }
-      Spacer(minLength: 8)
-      actions
     }
-    .padding(.horizontal, Theme.gridPadding).padding(.vertical, 9)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(hovering ? Theme.fill(scheme) : Color.clear)
-    .contentShape(Rectangle())
-    .onHover { value in
-      if hovering != value { hovering = value }
+    .onPreferenceChange(CardHoveredPreference.self) { value in
+      withAnimation(.easeOut(duration: 0.12)) { hovering = value }
     }
-    .onTapGesture { if !busy, item.isPlayable { open() } }
-    .contextMenu { menu }
     .help(helpText)
   }
 
-  private var cover: some View {
-    ZStack(alignment: .bottomTrailing) {
-      CachedImage(url: URL(string: item.pic))
-        .frame(width: 104, height: 58)
-        .overlay {
-          if item.state == .unavailable {
-            Rectangle().fill(.black.opacity(0.5))
-              .overlay(Image(systemName: "xmark.circle").font(.system(size: 16)).foregroundStyle(.white.opacity(0.85)))
-          }
-        }
-      if item.duration > 0 { MediaBadge(text: VideoCover.durationText(item.duration)).padding(4) }
+  private var dim: Double {
+    switch item.state {
+    case .unavailable: 0.5
+    case .consumed: 0.75
+    default: 1
     }
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-    .overlay(alignment: .bottomLeading) {
-      if item.fraction > 0 {
-        GeometryReader { proxy in
-          Rectangle().fill(Theme.accent)
-            .frame(width: proxy.size.width * item.fraction, height: 2)
-            .frame(maxHeight: .infinity, alignment: .bottom)
-        }.frame(height: 58).allowsHitTesting(false)
-      }
-    }
-    .opacity(item.state == .consumed ? 0.75 : 1)
   }
 
-  private var metaLine: some View {
-    HStack(spacing: 6) {
+  /// Standing marks share the cover's top-left corner — the place a feed card uses for its
+  /// recommendation badge — so "where this row sits and how often it moved" reads in one
+  /// glance instead of being spread along a row.
+  private var marks: some View {
+    HStack(spacing: 4) {
       ViewLaterBacklogStateBadge(state: item.state, title: item.stateTitle)
-      if !item.ownerName.isEmpty {
-        Text(item.ownerName).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-          .lineLimit(1).frame(maxWidth: 160, alignment: .leading)
-      }
-      dot
-      Text(VideoCard.addedText(item.addedAt)).font(Theme.Font.caption2)
-        .foregroundStyle(Theme.tertiaryText(scheme))
-      if item.fraction > 0, !item.finished {
-        dot
-        Text("看过 \(Int(item.fraction * 100))%")
-          .font(Theme.Font.caption2.monospacedDigit()).foregroundStyle(Theme.tertiaryText(scheme))
-      }
+      if item.isPinned { markChip(icon: "pin.fill", text: "置顶", tint: Theme.warning(scheme)) }
       if item.restoreCount > 0 {
-        dot
-        Text("补回 \(item.restoreCount) 次").font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme))
+        markChip(icon: "arrow.uturn.backward", text: "\(item.restoreCount)",
+          help: "补回过 \(item.restoreCount) 次")
       }
       if item.evictCount > 0 {
-        dot
-        Text("腾出 \(item.evictCount) 次").font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme))
+        markChip(icon: "arrow.down.to.line", text: "\(item.evictCount)",
+          help: "被腾出过 \(item.evictCount) 次")
       }
+    }.padding(8).allowsHitTesting(false)
+  }
+
+  private func markChip(icon: String, text: String, help: String? = nil, tint: Color? = nil) -> some View {
+    HStack(spacing: 2) {
+      Image(systemName: icon).font(.system(size: 9, weight: .semibold))
+      Text(verbatim: text).font(Theme.Font.caption2.monospacedDigit())
     }
+    .foregroundStyle(tint ?? .white)
+    .padding(.horizontal, 5).frame(height: 16)
+    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+    .help(help ?? text)
   }
 
-  private var dot: some View {
-    Text("·").font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme).opacity(0.7))
+  private var selectMark: some View {
+    Button(action: toggleSelect) {
+      Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+        .font(.system(size: 20)).foregroundStyle(selected ? Theme.accent : .white)
+        .background(Circle().fill(.black.opacity(0.45)).padding(2))
+    }.buttonStyle(.plain).padding(10).disabled(busy)
+      .accessibilityLabel("选择 \(item.title)")
   }
 
-  private var tagsLine: some View {
-    HStack(spacing: 8) {
-      if !item.tags.isEmpty {
-        Label(item.tags, systemImage: "tag").font(Theme.Font.caption2)
-          .foregroundStyle(Theme.secondaryText(scheme)).lineLimit(1)
-      }
-      if !item.note.isEmpty {
-        Text(item.note).font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme))
-          .lineLimit(1).truncationMode(.tail)
-      }
-    }
-  }
-
-  @ViewBuilder private var actions: some View {
+  private var hoverActions: some View {
     HStack(spacing: 6) {
-      if busy {
-        ProgressView().controlSize(.small)
-      } else {
-        if item.inHotList {
-          rowButton("移出", icon: "arrow.down.to.line", help: "移出官方列表，腾出一条名额并留在冷库", action: evict)
-        } else if item.state != .unavailable, item.state != .consumed {
-          rowButton("补回", icon: "arrow.uturn.backward", help: "加回官方稍后再看；名额不足时先替它腾一条", action: restore)
-        }
+      if item.inHotList {
+        artworkButton("arrow.down.to.line", help: "移出官方列表，腾出一条名额并留在冷库", action: evict)
+      } else if item.state != .unavailable, item.state != .consumed {
+        artworkButton("arrow.uturn.backward", help: "加回官方稍后再看；名额不足时先替它腾一条", action: restore)
       }
       Menu {
         menu
       } label: {
-        Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold))
-      }
-      .menuStyle(.button).buttonStyle(AppButtonStyle(role: .plain, size: .small, iconOnly: true))
+        Image(systemName: "ellipsis").font(.system(size: 10, weight: .semibold))
+      }.menuStyle(.button).buttonStyle(ArtworkIconButtonStyle())
         .menuIndicator(.hidden).fixedSize()
         .help("更多操作").accessibilityLabel("更多操作")
-    }
-    .opacity(hovering || busy ? 1 : 0.55)
+    }.padding(8).frame(maxWidth: .infinity, alignment: .trailing)
+      .transition(.opacity)
   }
 
-  private func rowButton(_ title: String, icon: String, help: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Label(title, systemImage: icon)
-    }.buttonStyle(AppButtonStyle(size: .small)).help(help)
-      .accessibilityLabel(title)
+  private func artworkButton(_ icon: String, help: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) { Image(systemName: icon) }
+      .buttonStyle(ArtworkIconButtonStyle()).help(help).accessibilityLabel(help)
   }
 
+  /// Appended to the card's own menu (播放 / 拷贝链接 / 浏览器 / UP 主空间), so the ledger
+  /// actions sit after them rather than replacing them.
   @ViewBuilder private var menu: some View {
     if item.state == .hot {
       Button { evict() } label: { Label("移出官方列表", systemImage: "arrow.down.to.line") }
@@ -386,24 +409,19 @@ private struct ViewLaterBacklogRow: View {
     }
     Button { edit() } label: { Label("编辑标签与备注", systemImage: "text.badge.plus") }
     Divider()
-    if item.isPlayable {
-      Button { open() } label: { Label("打开视频", systemImage: "play.rectangle") }
-    }
     Button {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(item.bvid, forType: .string)
     } label: { Label("复制 BV 号", systemImage: "doc.on.doc") }
-    if let url = URL(string: item.link), !item.link.isEmpty {
-      Button { ExternalWebLink.open(url) } label: {
-        Label("在浏览器打开", systemImage: "safari")
-      }
-    }
   }
 
   private var helpText: String {
     var lines = [item.title]
+    if !item.ownerName.isEmpty { lines.append(item.ownerName) }
     if !item.tags.isEmpty { lines.append("标签：\(item.tags)") }
     if !item.note.isEmpty { lines.append("备注：\(item.note)") }
+    if item.restoreCount > 0 { lines.append("补回过 \(item.restoreCount) 次") }
+    if item.evictCount > 0 { lines.append("被腾出过 \(item.evictCount) 次") }
     if !item.stateReason.isEmpty { lines.append("台账原因：\(item.stateReason)") }
     if item.state == .unavailable { lines.append("服务器已确认这个视频失效，补回没有意义。") }
     return lines.joined(separator: "\n")

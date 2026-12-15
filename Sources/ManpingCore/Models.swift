@@ -2,6 +2,12 @@ import Foundation
 
 public struct Video: Codable, Identifiable, Equatable, Sendable {
   public var id: String { aid.map { "av\($0)" } ?? bvid }
+  /// 观看状态缓存以 BV 号为键。推荐等 App 卡片只给 aid，按 aid 换算，避免已看标记与进度落空。
+  public var watchBVID: String {
+    if !bvid.isEmpty { return bvid }
+    guard let aid else { return "" }
+    return BiliVideoID.bvid(fromAid: aid) ?? ""
+  }
   public let bvid: String
   public let aid: Int64?
   public let authorID: Int64?

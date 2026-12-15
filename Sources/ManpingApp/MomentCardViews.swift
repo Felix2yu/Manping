@@ -315,13 +315,14 @@ private struct MomentMenu: View {
   var body: some View {
     // 稍后再看 only takes a submission; a forwarded or PGC-only 动态 keeps the link items alone.
     if let video = MomentMedia.find(item.content)?.video, let aid = video.aid, aid > 0, let actions {
+      let added = viewLater?.isAdded(aid) == true
       Button { actions.addViewLater(video) } label: {
-        Label("加入稍后再看", systemImage: "clock")
-      }.disabled(viewLater?.isBusy(aid) == true)
+        Label(added ? "已加入稍后再看" : "加入稍后再看",
+              systemImage: added ? "checkmark.circle" : "clock")
+      }.disabled(added || viewLater?.isBusy(aid) == true)
       if let viewLater, let error = viewLater.error(for: aid) {
         Text(error).foregroundStyle(.red)
       }
-      if let notice = viewLater?.notice { Text(notice).foregroundStyle(Theme.accent) }
       Divider()
     }
     Button("拷贝链接") { copyMomentURL(item) }

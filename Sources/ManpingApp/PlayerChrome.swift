@@ -1047,11 +1047,18 @@ struct ToolbarShareButton: View {
 /// and the showing view fades it on its own timer, so it never takes a row of the control bar.
 struct StageFeedbackBanner: View {
   let text: String
-  let symbol: String
+  let icon: PlayerIcon
   @State private var appeared = false
+  init(text: String, icon: PlayerIcon) { self.text = text; self.icon = icon }
+  init(text: String, symbol: String) { self.init(text: text, icon: .symbol(symbol)) }
   var body: some View {
-    Label(text, systemImage: symbol)
-      .font(.system(size: 15, weight: .semibold))
+    HStack(spacing: 7) {
+      switch icon {
+      case .symbol(let name): Image(systemName: name).font(.system(size: 15, weight: .semibold))
+      case .coin: CoinGlyph(size: 17)
+      }
+      Text(text).font(.system(size: 15, weight: .semibold))
+    }
       .foregroundStyle(.white)
       .padding(.horizontal, 16).padding(.vertical, 10)
       .glassEffect(.regular.tint(Theme.accent.opacity(0.72)), in: Capsule())
@@ -1065,6 +1072,70 @@ struct StageFeedbackBanner: View {
 }
 
 // MARK: - Side panel
+
+/// 面板里的裸键确认（收藏夹面板按 E = 保存）。面板是独立窗口，全局快捷键路由器有意不接管，
+/// 而 SwiftUI 的裸键 shortcut 一旦复选框拿到焦点就失效（实测），所以在面板窗口的 keyDown 上截。
+struct SheetKeyConfirm: ViewModifier {
+  let key: String
+  let action: () -> Void
+  @State private var monitor: Any?
+
+  func body(content: Content) -> some View {
+    content
+      .onAppear {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+          guard matches(event) else { return event }
+          action()
+          return nil
+        }
+      }
+      .onDisappear {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+      }
+  }
+  /// 只认面板窗口里的那一个键：没修饰键（Shift 不算），也不是长按重复。
+  private func matches(_ event: NSEvent) -> Bool {
+    guard event.window?.sheetParent != nil, !event.isARepeat,
+      event.charactersIgnoringModifiers?.lowercased() == key else { return false }
+    let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    return modifiers.subtracting([.shift]).isEmpty
+  }
+}
+
+/// 图标来源。SF Symbols 里没有带「币」字的硬币，投币只好自绘一个。
+enum PlayerIcon: Equatable {
+  case symbol(String)
+  case coin
+}
+
+/// 硬币图标：细圆环里一个「币」字，和站内投币按钮一致。颜色跟随文字前景色，便于随状态变灰。
+struct CoinGlyph: View {
+  var size: CGFloat = 17
+  var body: some View {
+    ZStack {
+      Circle().strokeBorder(lineWidth: max(1, size * 0.088))
+      Text(verbatim: "币").font(.system(size: size * 0.56, weight: .semibold))
+        // 汉字基线偏低，视觉上字顶容易贴住圆环：把字往视觉中心压一点点。
+        .offset(y: size * 0.03)
+    }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
+  }
+}
+
+/// 一次性的成功浮层内容（投币、三连）：和点赞一样停留 1.4 秒自己消失，不弹要手动关闭的对话框。
+struct ActionFeedback: Equatable {
+  let text: String
+  let icon: PlayerIcon
+  static func coins(_ count: Int) -> ActionFeedback {
+    ActionFeedback(text: "已投 \(count) 枚硬币", icon: .coin)
+  }
+  static let triple = ActionFeedback(text: "已点赞、投币并收藏", icon: .symbol("sparkles"))
+  static let favorited = ActionFeedback(text: "收藏成功", icon: .symbol("star.fill"))
+  static let unfavorited = ActionFeedback(text: "已取消收藏", icon: .symbol("star"))
+}
 
 /// 点赞 / 投币 / 收藏 / 三连: glass squares with the figure under the symbol.
 struct GlassTileButtonStyle: ButtonStyle {
@@ -1101,16 +1172,20 @@ private extension EnvironmentValues {
 /// active the symbol is the primary colour at 70% and the figure the secondary colour; an active
 /// one keeps the accent on both.
 struct GlassTileLabel: View {
-  let symbol: String
+  let icon: PlayerIcon
   let value: String
   @Environment(\.colorScheme) private var scheme
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.glassTileSelected) private var selected
+  init(symbol: String, value: String) { self.init(icon: .symbol(symbol), value: value) }
+  init(icon: PlayerIcon, value: String) { self.icon = icon; self.value = value }
   var body: some View {
     let resting = isEnabled && !selected
     VStack(spacing: 5) {
-      Image(systemName: symbol).font(.system(size: 16, weight: .medium))
-        .opacity(resting ? 0.7 : 1)
+      switch icon {
+      case .symbol(let name): Image(systemName: name).font(.system(size: 16, weight: .medium)).opacity(resting ? 0.7 : 1)
+      case .coin: CoinGlyph().opacity(resting ? 0.7 : 1)
+      }
       Text(value).font(Theme.Font.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
         .foregroundStyle(resting ? Theme.secondaryText(scheme) : (isEnabled ? Theme.accentText(scheme) : Theme.disabledText(scheme)))
     }

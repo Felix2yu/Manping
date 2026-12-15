@@ -111,7 +111,10 @@ actor DebugUITransport: AuthTransport {
       if let data = M6ArticleFixture.response(path: url.path, parameters: fields) { return response(url, body: data) }
     }
     if request.httpMethod == "POST", let url = request.url,
-      ["/x/v2/history/toview/del", "/x/v2/history/toview/clear", "/x/v2/history/toview/add", "/x/v3/fav/resource/batch-del", "/pgc/app/follow/del", "/x/relation/modify", "/x/v2/reply/action", "/x/v2/reply/add", "/x/v2/view/like"].contains(url.path) {
+      ["/x/v2/history/toview/del", "/x/v2/history/toview/clear", "/x/v2/history/toview/add",
+        "/x/v3/fav/resource/batch-del", "/x/v3/fav/resource/deal", "/pgc/app/follow/del",
+        "/x/relation/modify", "/x/v2/reply/action", "/x/v2/reply/add", "/x/v2/view/like",
+        "/x/web-interface/coin/add", "/x/web-interface/archive/like/triple"].contains(url.path) {
       return response(url, body: Data(#"{"code":0,"data":{}}"#.utf8))
     }
     guard request.httpMethod == nil || request.httpMethod == "GET", let url = request.url else {
@@ -569,6 +572,12 @@ private actor SpaceSearchCheckRPCTransport: BiliRPCTransport {
 extension DebugUIFixtures {
   static var laterBacklog: Bool {
     enabled && ProcessInfo.processInfo.arguments.contains("--ui-later-backlog")
+  }
+
+  /// `--ui-later-backlog-select` opens the same page already in 多选 with two 热区 rows
+  /// picked, so the batch bar and the勾选圈 can be captured without a pointer.
+  static var laterBacklogSelection: Bool {
+    enabled && ProcessInfo.processInfo.arguments.contains("--ui-later-backlog-select")
   }
 
   static func laterBacklogResponse(_ request: URLRequest) async throws -> (Data, URLResponse) {

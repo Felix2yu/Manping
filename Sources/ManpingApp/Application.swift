@@ -289,7 +289,7 @@ import SwiftUI
         if ["--ui-playback-report", "--ui-report-seconds", "--ui-report-actions"].contains(args[index]), index + 1 < args.count {
           index += 2; continue
         }
-        if ["--ui-cdn-panel", "--ui-danmaku-panel", "--ui-danmaku-shield", "--ui-more-menu", "--ui-danmaku-send", "--ui-later-backlog"].contains(args[index]) { index += 1; continue }
+        if ["--ui-cdn-panel", "--ui-danmaku-panel", "--ui-danmaku-shield", "--ui-more-menu", "--ui-danmaku-send", "--ui-later-backlog", "--ui-later-backlog-select"].contains(args[index]) { index += 1; continue }
         if args[index] == "--ui-seek-preview", index + 1 < args.count { index += 2; continue }
         // Playback stage screenshot checks (PlayerStageDebug).
         if args[index] == "--ui-player-placement", index + 1 < args.count { index += 2; continue }

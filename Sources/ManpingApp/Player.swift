@@ -176,6 +176,9 @@ enum MpvParkingBudget {
   private(set) var playbackIntended = true
   var powerAssertionHeld: Bool { sleepGuard.held }
   var onExplicitPlay: (() -> Void)?
+  /// Fired once when playback actually enters the paused state. The watch reporter uses it to
+  /// record the exact position instead of waiting for the next 30-second heartbeat.
+  var onPause: (@MainActor () -> Void)?
   /// All loads and playback entry points obey the same gate, including delayed CDN loads.
   func suspendForBrowsing() {
     browsingSuspended = true
@@ -769,7 +772,9 @@ enum MpvParkingBudget {
     if name == "pause" {
       if browsingSuspended && value != "yes" { return }
       playbackIntended = value == "no"
+      let wasPaused = paused
       paused = value == "yes"
+      if paused, !wasPaused { onPause?() }
       // Publish before queueing the property: an already submitted loadfile may be
       // applying its older file-local options on the engine thread right now.
       if let engine { bili_mpv_pause_intent(engine, paused ? 1 : 0) }

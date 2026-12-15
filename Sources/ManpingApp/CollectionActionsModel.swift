@@ -19,7 +19,17 @@ import SwiftUI
     fileprivate let generation: UUID
     let clearsAll: Bool
     let isPGC: Bool
+    /// A watched sweep can carry entries from pages that were never scrolled into view.
+    let removesWatched: Bool
     var count: Int { entries.count }
+
+    fileprivate init(entries: [LibraryEntry], identity: AuthSnapshot, section: Section,
+      status: Int, folder: LibraryFolder?, generation: UUID, clearsAll: Bool, isPGC: Bool,
+      removesWatched: Bool = false) {
+      self.entries = entries; self.identity = identity; self.section = section
+      self.status = status; self.folder = folder; self.generation = generation
+      self.clearsAll = clearsAll; self.isPGC = isPGC; self.removesWatched = removesWatched
+    }
   }
   @Published private(set) var entries: [LibraryEntry] = []
   @Published private(set) var folders: [LibraryFolder] = []
@@ -37,6 +47,8 @@ import SwiftUI
   @Published private(set) var isSelecting = false
   @Published private(set) var identityVersion = 0
   @Published private(set) var actionContextGeneration = UUID()
+  @Published private(set) var isScanningWatched = false
+  @Published private(set) var watchScanNotice: String?
   /// 分区 / 时长 / 排序 applied to what the page has read; the account's endpoint cannot do it.
   @Published var criteria = CollectionCriteria()
   private(set) var loadedIdentity: AuthSnapshot?
@@ -429,6 +441,44 @@ import SwiftUI
     return PendingAction(entries: entries, identity: identity, section: section, status: status,
       folder: nil, generation: actionContextGeneration, clearsAll: true, isPGC: false)
   }
+  /// Scans every page of 稍后再看 — not only what was scrolled into view — and prepares removal
+  /// of the entries the watch history marks viewed (finished or at least half played). The action
+  /// may carry entries absent from `entries`, which `accepts` permits via `removesWatched`.
+  func prepareWatchedRemoval(watchHistory: WatchHistoryStore?) async -> PendingAction? {
+    guard page == .later, active, !isMutating, !isLoading, !isLoadingFolders,
+      let identity = loadedIdentity else { return nil }
+    let revision = actionContextGeneration
+    isScanningWatched = true; watchScanNotice = nil
+    defer { isScanningWatched = false }
+    var collected: [LibraryEntry] = []
+    do {
+      var number = 1
+      while collected.count < PlaylistCollector.defaultLimit {
+        try Task.checkCancellation()
+        let batch = try await service.collectionViewLater(page: number, expectedIdentity: identity)
+        try Task.checkCancellation()
+        guard revision == actionContextGeneration,
+          Self.same(identity, await service.authSnapshot()) else { return nil }
+        collected.append(contentsOf: batch.items)
+        guard batch.hasMore, !batch.items.isEmpty else { break }
+        number += 1
+      }
+    } catch is CancellationError {
+      return nil
+    } catch {
+      guard revision == actionContextGeneration else { return nil }
+      watchScanNotice = "没能读完整个稍后再看列表：\(message(error))"
+      return nil
+    }
+    let watched = collected.filter { entry in
+      guard case .video(let video) = entry.destination, removable(entry) else { return false }
+      guard let record = watchHistory?.record(video.bvid) else { return false }
+      return record.isViewed
+    }
+    guard !watched.isEmpty else { return nil }
+    return PendingAction(entries: watched, identity: identity, section: section, status: status,
+      folder: nil, generation: revision, clearsAll: false, isPGC: false, removesWatched: true)
+  }
   func perform(_ action: PendingAction) async {
     guard !isMutating, !isLoading, !isLoadingFolders, accepts(action) else { return }
     let expected = action.identity
@@ -494,6 +544,7 @@ import SwiftUI
     guard actionContextGeneration == action.generation, section == action.section, status == action.status,
       let loadedIdentity, Self.same(loadedIdentity, action.identity), selectedFolder == action.folder else { return false }
     if action.clearsAll { return page == .later }
+    if action.removesWatched { return action.entries.allSatisfy { removable($0) } }
     return action.entries.allSatisfy { entries.contains($0) && removable($0) }
   }
   private func checkAction(_ revision: UUID, action: PendingAction) async throws {

@@ -408,7 +408,7 @@ import WebKit
     #if DEBUG
       // `--ui-later-backlog` answers the 冷库 channel itself; a layout probe must never
       // point at a real bili-history server (or need one running).
-      if DebugUIFixtures.laterBacklog {
+      if DebugUIFixtures.laterBacklog || DebugUIFixtures.laterBacklogSelection {
         let service = ClientHistoryService(
           baseURL: "https://fixture.invalid", token: "",
           transport: { try await DebugUIFixtures.laterBacklogResponse($0) })
@@ -426,7 +426,7 @@ import WebKit
   /// stops every request to that server.
   var hasArchiveServer: Bool {
     #if DEBUG
-      if DebugUIFixtures.laterBacklog { return true }
+      if DebugUIFixtures.laterBacklog || DebugUIFixtures.laterBacklogSelection { return true }
     #endif
     return appSettings.bool(.historySync) && clientHistory.isConfigured
   }
@@ -1975,8 +1975,8 @@ import WebKit
     let fallback = fallback ?? currentStartAt
     guard currentUsesHistory else { return fallback }
     if video.id == currentHistoryVideoID { return currentHistoryPosition }
-    guard !video.bvid.isEmpty,
-      let record = watchHistory.record(video.bvid)
+    guard !video.watchBVID.isEmpty,
+      let record = watchHistory.record(video.watchBVID)
     else { return fallback }
     guard record.watched, !record.finished, record.progress > 0, record.duration > 0,
       record.progress < record.duration

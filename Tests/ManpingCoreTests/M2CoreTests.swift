@@ -504,6 +504,38 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     model.shutdown()
   }
 
+  /// 投币成功要让页面知道「已提交」，但不能借 message 触发「操作结果」对话框：
+  /// 成功后由页面自己的浮层反馈（与点赞一致），message 只留给失败与待刷新。
+  @MainActor func testCoinReportsSuccessWithoutSettingMessage() async throws {
+    let transport = M2Transport([.init(#"{"code":0}"#)])
+    let service = try await m2Service(transport, cookies: m2WebCookies)
+    let model = VideoInteractionModel(service: service,
+      stateLoader: { _, _ in VideoOperationState(liked: false, following: false, favorited: false) })
+    model.reset(aid: 789)
+    await m2WaitUntil { !model.stateLoading }
+    let sent = await model.coin(aid: 789, count: 2, alsoLike: true)
+    XCTAssertTrue(sent)
+    XCTAssertNil(model.message)
+    XCTAssertEqual(model.liked, true)
+    model.shutdown()
+  }
+
+  /// 三连成功也不写 message：页面用浮层反馈，不弹要手动关闭的对话框。
+  @MainActor func testTripleReportsSuccessWithoutSettingMessage() async throws {
+    let transport = M2Transport([.init(#"{"code":0}"#)])
+    let service = try await m2Service(transport, cookies: m2WebCookies)
+    let model = VideoInteractionModel(service: service,
+      stateLoader: { _, _ in VideoOperationState(liked: false, following: false, favorited: false) })
+    model.reset(aid: 789)
+    await m2WaitUntil { !model.stateLoading }
+    let sent = await model.triple(aid: 789)
+    XCTAssertTrue(sent)
+    XCTAssertNil(model.message)
+    XCTAssertEqual(model.liked, true)
+    XCTAssertEqual(model.favorited, true)
+    model.shutdown()
+  }
+
   @MainActor func testSameIdentityCancelledOperationRestartsInterruptedStateWithoutAlert() async throws {
     let transport = M2Transport([.init(#"{"code":0}"#)], paused: true)
     let service = try await m2Service(transport, cookies: m2WebCookies)
