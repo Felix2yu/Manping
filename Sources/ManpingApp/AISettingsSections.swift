@@ -19,14 +19,14 @@ struct AISettingsSections: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
+    VStack(alignment: .leading, spacing: 0) {
       // Screenshot scene `settings` puts the lower groups first so one window shows them.
       if runtime.scene != "settings" { group("预设") { presetList } }
       group("默认发送的内容") { materials }
       group("对话与保存") { conversations }
       group("回答风格") { style }
       if runtime.scene == "settings" { group("预设") { presetList } }
-      if let error { InlineErrorText(message: error) }
+      if let error { InlineErrorText(message: error).padding(.top, 12) }
     }
     .foregroundStyle(Theme.text(scheme))
     .task(id: runtime.generation) { await loadUsage() }
@@ -53,7 +53,9 @@ struct AISettingsSections: View {
       Text(title).font(Theme.Font.section).padding(.leading, 10)
       VStack(spacing: 0) { content() }.cardSurface(scheme)
     }
-    .id("ai.\(title)")
+    .padding(.top, 24)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .id(SettingsAnchor.card(.ai, title))
   }
   private func row<Trailing: View>(_ title: String, _ detail: String? = nil, @ViewBuilder trailing: () -> Trailing) -> some View {
     HStack(spacing: 16) {

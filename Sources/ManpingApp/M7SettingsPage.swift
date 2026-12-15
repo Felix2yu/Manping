@@ -26,8 +26,8 @@ extension MacSettingGroup {
   }
 }
 
-/// Sidebar pages that are not plain cards. Their parent categories decide where the page sits
-/// in the expanded navigation tree.
+/// 设置页里的专属页面（不是普通卡片）。连续布局里它们作为所属分组下的一张内嵌区块出现，
+/// 具体落点见 `SettingsAnchor.pageAnchor`。
 enum SettingsPage: Hashable {
   /// 控制 › 播放控制条: style, behavior and the drag-and-drop toolbar editor.
   case playerBar
@@ -40,16 +40,6 @@ enum SettingsPage: Hashable {
   /// 致谢, below the categories.
   case acknowledgements
 
-  var parentGroup: MacSettingGroup? {
-    switch self {
-    case .playerBar: .controls
-    case .recommendationFilters: .general
-    case .sync: .general
-    case .settingsBackup: .advanced
-    case .acknowledgements: nil
-    }
-  }
-
   var title: String {
     switch self {
     case .playerBar: "播放控制条"
@@ -61,22 +51,32 @@ enum SettingsPage: Hashable {
   }
 }
 
-/// A sidebar subsection: either a card inside a category or a dedicated page.
-private enum SettingsSubsection: Hashable {
-  case card(MacSettingGroup, String)
-  case page(SettingsPage)
-
-  var id: String {
-    switch self {
-    case .card(let group, let title): "card.\(group.rawValue).\(title)"
-    case .page(let page): "page.\(page.title)"
-    }
-  }
+/// 左侧导航项：一个设置分组，或最下方的致谢。
+enum SettingsSidebarItem: Hashable {
+  case group(MacSettingGroup)
+  case acknowledgements
 
   var title: String {
     switch self {
-    case .card(_, let title): title
-    case .page(let page): page.title
+    case .group(let group): group.rawValue
+    case .acknowledgements: SettingsPage.acknowledgements.title
+    }
+  }
+}
+
+/// 连续设置页里的滚动锚点。侧栏和分组页头指向分组锚点，搜索命中指向具体卡片。
+enum SettingsAnchor {
+  static let acknowledgements = "settings.anchor.致谢"
+  static func group(_ group: MacSettingGroup) -> String { "settings.anchor.group.\(group.rawValue)" }
+  static func card(_ group: MacSettingGroup, _ title: String) -> String { "settings.anchor.card.\(group.rawValue).\(title)" }
+
+  static func pageAnchor(_ page: SettingsPage) -> String {
+    switch page {
+    case .playerBar: card(.controls, "播放控制条")
+    case .recommendationFilters: card(.general, "推荐过滤")
+    case .sync: card(.general, "iCloud 同步")
+    case .settingsBackup: card(.advanced, "备份与恢复")
+    case .acknowledgements: acknowledgements
     }
   }
 }
@@ -96,30 +96,34 @@ struct SettingsSearchResult: Identifiable, Hashable {
 }
 
 final class SettingsSelection: ObservableObject {
-  @Published var group: MacSettingGroup = .general {
-    didSet {
-      page = nil
-      section = nil
-    }
-  }
-  @Published var page: SettingsPage?
-  /// The subsection scrolled into view inside the current category.
-  @Published var section: String?
+  /// 左侧高亮项：点击导航时立即更新，平时跟随右侧连续页面的滚动位置。
+  @Published var active: SettingsSidebarItem = .group(.general)
   @Published var query = ""
-  /// Bumped on every navigation so clicking the same subsection again still scrolls back to it.
+  /// Bumped on every explicit navigation so clicking the same item again still scrolls back to it.
   @Published var navigationRevision = 0
+  /// 本次导航要滚动到的锚点；滚动完成后清空。
+  @Published private(set) var scrollTarget: String?
+  /// 点击导航后的程序化滚动期间暂停滚动监听，避免高亮途经的分组。
+  private(set) var isNavigating = false
 
   func select(group: MacSettingGroup, section: String? = nil) {
-    if self.group != group { self.group = group }
-    page = nil
-    self.section = section
+    query = ""
+    active = .group(group)
+    scrollTarget = section.map { SettingsAnchor.card(group, $0) } ?? SettingsAnchor.group(group)
+    isNavigating = true
     navigationRevision += 1
   }
 
   func select(_ page: SettingsPage) {
-    if let group = page.parentGroup, self.group != group { self.group = group }
-    self.page = page
-    section = nil
+    query = ""
+    switch page {
+    case .acknowledgements: active = .acknowledgements
+    case .playerBar: active = .group(.controls)
+    case .recommendationFilters, .sync: active = .group(.general)
+    case .settingsBackup: active = .group(.advanced)
+    }
+    scrollTarget = SettingsAnchor.pageAnchor(page)
+    isNavigating = true
     navigationRevision += 1
   }
 
@@ -128,7 +132,24 @@ final class SettingsSelection: ObservableObject {
     case .card(let group, let title): select(group: group, section: title)
     case .page(let page): select(page)
     }
-    query = ""
+  }
+
+  /// 滚动监听回报当前位于页面顶部的分组。
+  func reveal(_ item: SettingsSidebarItem) {
+    guard !isNavigating else { return }
+    if active != item { active = item }
+  }
+
+  /// 程序化滚动结束：恢复滚动监听并清掉一次性的滚动目标。
+  func finishNavigation(_ revision: Int) {
+    guard navigationRevision == revision else { return }
+    isNavigating = false
+    scrollTarget = nil
+  }
+
+  /// 用户开始亲自滚动时立即交还监听权。
+  func interruptNavigation() {
+    isNavigating = false
   }
 }
 
@@ -201,14 +222,13 @@ struct SettingsView: View {
   }
 }
 
-/// IINA-style shell: the search field and the full subsection map are always visible on the left;
-/// the right pane keeps one group title and shows every card at once, scrolling to the subsection
-/// chosen in the sidebar.
+/// 连续滚动式设置窗口：左侧是固定的分组导航（搜索 + 十二个分组 + 致谢），右侧把所有设置按分组
+/// 纵向排进同一张可滚动的页面；点击左侧分组滚动到对应位置，页面滚动时左侧高亮跟随当前分组，
+/// 搜索命中项仍可精确定位到具体卡片。
 private struct SettingsLayout: View {
   @ObservedObject var model: AppModel
   @ObservedObject var settings: M7SettingsModel
   @ObservedObject var selection: SettingsSelection
-  @Environment(\.colorScheme) private var scheme
 
   private var isSearching: Bool {
     !selection.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -216,82 +236,34 @@ private struct SettingsLayout: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      SettingsSidebar(model: model, settings: settings, selection: selection)
+      SettingsSidebar(selection: selection)
         .frame(width: 200)
         .frame(maxHeight: .infinity)
         .floatingGlassSurface()
         .padding([.leading, .top, .bottom], Theme.panelInset)
 
-      VStack(alignment: .leading, spacing: 0) {
-        Text(isSearching ? "搜索结果" : title)
-          .font(Theme.Font.title).foregroundStyle(Theme.text(scheme))
-          .padding(.horizontal, 28).frame(maxWidth: .infinity, alignment: .leading)
-          .frame(height: 52, alignment: .bottom).padding(.bottom, 4)
-        Group {
-          if isSearching {
-            SettingsSearchView(results: SettingsSearch.results(for: selection.query)) { result in
-              selection.navigate(result.destination)
-            }
-          } else {
-            content
+      Group {
+        if isSearching {
+          SettingsSearchView(results: SettingsSearch.results(for: selection.query)) { result in
+            selection.navigate(result.destination)
           }
+        } else {
+          SettingsContinuousPage(model: model, settings: settings, selection: selection)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // Content scrolls under the transparent title bar; clip it to the space below the title.
-        .clipped()
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .overlay(alignment: .top) { FeedbackToastHost() }
     }
     .background(GlassBackdrop())
     .ignoresSafeArea(.container, edges: .top)
   }
-
-  @ViewBuilder private var content: some View {
-    switch selection.page {
-    case .acknowledgements:
-      AcknowledgementsPage()
-    case .playerBar:
-      PlayerBarCustomizer(settings: settings)
-    case .recommendationFilters:
-      RecommendationFilterSettingsView(model: model)
-    case .sync:
-      SyncSettingsPage()
-    case .settingsBackup:
-      SettingsBackupPage(settings: settings)
-    case nil:
-      if selection.group == .ai {
-        M8AISettingsView(model: model.aiSettings, focusSection: selection.section,
-          focusRevision: selection.navigationRevision)
-          .id(selection.group)
-      } else {
-        SettingsCategoryView(model: model, settings: settings, group: selection.group,
-          focusSection: selection.section, focusRevision: selection.navigationRevision)
-          .id(selection.group)
-      }
-    }
-  }
-
-  private var title: String {
-    switch selection.page {
-    case .acknowledgements: "致谢"
-    case .playerBar: "播放控制条"
-    case .recommendationFilters: "推荐过滤"
-    case .sync: "iCloud 同步"
-    case .settingsBackup: "设置备份"
-    case nil: selection.group.rawValue
-    }
-  }
 }
 
-/// Left pane: a search field above a real two-level tree. Categories expand to their cards/pages;
-/// selecting a category still shows all of its cards rather than hiding them behind a page.
+/// 左侧导航：搜索框下方是分组列表（十二个分组 + 致谢）。点击滚动到右侧对应分组，
+/// 高亮项跟随右侧页面当前滚动位置。
 private struct SettingsSidebar: View {
-  @ObservedObject var model: AppModel
-  @ObservedObject var settings: M7SettingsModel
   @ObservedObject var selection: SettingsSelection
   @Environment(\.colorScheme) private var scheme
-  @State private var expanded: Set<MacSettingGroup> = [.general]
 
   var body: some View {
     VStack(spacing: 6) {
@@ -301,24 +273,23 @@ private struct SettingsSidebar: View {
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(MacSettingGroup.allCases, id: \.self) { group in
-            categoryRow(group)
-            if expanded.contains(group) {
-              ForEach(MacSettingsNavigation.sectionTitles(for: group), id: \.self) { title in
-                subsectionRow(group: group, title: title)
-              }
+            navRow(title: group.rawValue, symbol: group.symbol, selected: selection.active == .group(group)) {
+              selection.select(group: group)
             }
+            .demoAnchor("settings.\(group.rawValue)")
           }
-          Spacer(minLength: 0)
+          Spacer(minLength: 8)
           Divider().padding(.horizontal, 6)
-          pageRow(.acknowledgements, symbol: "heart")
-            .demoAnchor("settings.致谢")
-            .padding(.bottom, 8)
+          navRow(title: SettingsPage.acknowledgements.title, symbol: "heart",
+            selected: selection.active == .acknowledgements) {
+            selection.select(.acknowledgements)
+          }
+          .demoAnchor("settings.致谢")
+          .padding(.bottom, 8)
         }
+        .animation(Theme.hoverAnimation, value: selection.active)
       }
       .scrollIndicators(.hidden)
-      .onChange(of: selection.group) { _, group in
-        _ = withAnimation(Theme.hoverAnimation) { expanded.insert(group) }
-      }
     }
     .padding(.horizontal, 8)
     .foregroundStyle(Theme.text(scheme))
@@ -340,118 +311,119 @@ private struct SettingsSidebar: View {
     .background(Theme.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
   }
 
-  private func categoryRow(_ group: MacSettingGroup) -> some View {
-    Button {
-      if selection.group == group, selection.page == nil {
-        withAnimation(Theme.hoverAnimation) {
-          if expanded.contains(group) { expanded.remove(group) } else { expanded.insert(group) }
-        }
-      } else {
-        selection.select(group: group)
-        _ = withAnimation(Theme.hoverAnimation) { expanded.insert(group) }
-      }
-    } label: {
+  private func navRow(title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
       HStack(spacing: 8) {
-        Image(systemName: group.symbol).font(.system(size: 12)).frame(width: 18)
-        Text(group.rawValue).font(Theme.Font.body)
+        Image(systemName: symbol).font(.system(size: 12)).frame(width: 18)
+        Text(title).font(Theme.Font.body)
         Spacer(minLength: 0)
-        Image(systemName: expanded.contains(group) ? "chevron.down" : "chevron.right")
-          .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.tertiaryText(scheme))
       }
       .padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
-    }
-    .buttonStyle(SidebarRowStyle(selected: selection.page == nil && selection.group == group))
-    .demoAnchor("settings.\(group.rawValue)")
-  }
-
-  private func subsectionRow(group: MacSettingGroup, title: String) -> some View {
-    let item = subsection(group: group, title: title)
-    let selected: Bool = {
-      switch item {
-      case .card(let cardGroup, let section):
-        selection.page == nil && selection.group == cardGroup && selection.section == section
-      case .page(let page): selection.page == page
-      }
-    }()
-    return Button {
-      switch item {
-      case .card(let cardGroup, let section): selection.select(group: cardGroup, section: section)
-      case .page(let page): selection.select(page)
-      }
-    } label: {
-      HStack(spacing: 8) {
-        Image(systemName: subsectionSymbol(title)).font(.system(size: 11)).frame(width: 18)
-        Text(title).font(Theme.Font.caption)
-        Spacer(minLength: 0)
-      }
-      .padding(.horizontal, 10).padding(.leading, 20).frame(height: 26).contentShape(Rectangle())
     }
     .buttonStyle(SidebarRowStyle(selected: selected))
     .help(title)
-    .demoAnchor(title == "iCloud 同步" ? "settings.同步" : "settings.\(title)")
   }
+}
 
-  private func pageRow(_ page: SettingsPage, symbol: String) -> some View {
-    Button { selection.select(page) } label: {
-      HStack(spacing: 8) {
-        Image(systemName: symbol).font(.system(size: 12)).frame(width: 18)
-        Text(page.title).font(Theme.Font.body)
-        Spacer(minLength: 0)
+/// 右侧的连续设置页：所有分组按侧栏顺序纵向排列在同一张滚动页面里。每个分组和卡片都挂上
+/// 锚点供侧栏/搜索定位；分组位置实时回报给 `SettingsSelection` 驱动左侧高亮。
+private struct SettingsContinuousPage: View {
+  @ObservedObject var model: AppModel
+  @ObservedObject var settings: M7SettingsModel
+  @ObservedObject var selection: SettingsSelection
+
+  private nonisolated static let space = "settings.continuous.scroll"
+  /// 分组顶部留白，也是滚动定位到分组后标题距离窗口顶部的距离。
+  private static let groupTopInset: CGFloat = 36
+  /// 分组包装层顶部越过这条线即视为当前分组。
+  private static let activationLine: CGFloat = 80
+  private static let items: [SettingsSidebarItem] =
+    MacSettingGroup.allCases.map(SettingsSidebarItem.group) + [.acknowledgements]
+
+  @State private var anchors: [SettingsSidebarItem: CGFloat] = [:]
+  @State private var contentEndY: CGFloat = .infinity
+  /// 一次性状态文字（导出、清缓存、路径错误等）挂在触发时用户所在的分组末尾。
+  @State private var statusGroup: MacSettingGroup?
+
+  var body: some View {
+    GeometryReader { viewport in
+      ScrollViewReader { proxy in
+        ScrollView(.vertical) {
+          VStack(alignment: .leading, spacing: 0) {
+            ForEach(MacSettingGroup.allCases, id: \.self) { group in
+              SettingsGroupSection(model: model, settings: settings, group: group,
+                status: statusGroup == group ? settings.status : nil)
+                .padding(.top, Self.groupTopInset)
+                .id(SettingsAnchor.group(group))
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                  geometry.frame(in: .named(Self.space)).minY
+                } action: { y in
+                  anchors[.group(group)] = y
+                  syncActive(viewportHeight: viewport.size.height)
+                }
+            }
+            AcknowledgementsSection()
+              .padding(.top, Self.groupTopInset)
+              .padding(.bottom, 48)
+              .id(SettingsAnchor.acknowledgements)
+              .onGeometryChange(for: CGFloat.self) { geometry in
+                geometry.frame(in: .named(Self.space)).minY
+              } action: { y in
+                anchors[.acknowledgements] = y
+                syncActive(viewportHeight: viewport.size.height)
+              }
+            Color.clear.frame(height: 1)
+              .onGeometryChange(for: CGFloat.self) { geometry in
+                geometry.frame(in: .named(Self.space)).minY
+              } action: { y in contentEndY = y }
+          }
+          .padding(.horizontal, 28)
+          .frame(maxWidth: 760, alignment: .leading)
+        }
+        .coordinateSpace(.named(Self.space))
+        .onChange(of: settings.status) { _, status in
+          guard status != nil else { return }
+          if case .group(let group) = selection.active { statusGroup = group } else { statusGroup = nil }
+        }
+        .onScrollPhaseChange { _, phase in
+          switch phase {
+          case .idle:
+            if !selection.isNavigating { syncActive(viewportHeight: viewport.size.height) }
+          case .tracking, .interacting, .decelerating:
+            selection.interruptNavigation()
+          default:
+            break
+          }
+        }
+        .task(id: selection.navigationRevision) {
+          guard let anchor = selection.scrollTarget else { return }
+          let revision = selection.navigationRevision
+          // 首次打开窗口时等滚动视图完成一轮布局，再定位到目标。
+          try? await Task.sleep(for: .milliseconds(40))
+          guard !Task.isCancelled else { return }
+          withAnimation(Theme.hoverAnimation) { proxy.scrollTo(anchor, anchor: .top) }
+          try? await Task.sleep(for: .milliseconds(440))
+          guard !Task.isCancelled else { return }
+          selection.finishNavigation(revision)
+          syncActive(viewportHeight: viewport.size.height)
+        }
       }
-      .padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
-    }
-    .buttonStyle(SidebarRowStyle(selected: selection.page == page))
-  }
-
-  private func subsection(group: MacSettingGroup, title: String) -> SettingsSubsection {
-    switch (group, title) {
-    case (.general, "推荐过滤"): .page(.recommendationFilters)
-    case (.general, "iCloud 同步"): .page(.sync)
-    case (.controls, "播放控制条"): .page(.playerBar)
-    default: .card(group, title)
     }
   }
 
-  private func subsectionSymbol(_ title: String) -> String {
-    switch title {
-    case "行为": "arrow.right.circle"
-    case "外观": "circle.lefthalf.filled"
-    case "导航": "sidebar.left"
-    case "搜索与滚动": "magnifyingglass"
-    case "图片缓存": "photo"
-    case "画质与音质": "photo.tv"
-    case "画面与全屏": "rectangle.on.rectangle"
-    case "进度与倍速": "clock"
-    case "连续播放": "arrow.right.arrow.left"
-    case "历史与续播": "bookmark"
-    case "省电": "battery.100.bolt"
-    case "显示与屏蔽": "hand.raised"
-    case "纯享": "sparkles.rectangle.stack"
-    case "画面特效": "wand.and.stars"
-    case "送礼": "gift"
-    case "节点优选": "server.rack"
-    case "缓冲": "clock.badge.checkmark"
-    case "代理": "network"
-    case "播放控制条": "rectangle.bottomthird.inset.filled"
-    case "下载": "arrow.down.to.line"
-    case "截图": "camera"
-    case "系统通知": "bell"
-    case "呈现方式": "macwindow"
-    case "观看数据": "book.circle"
-    case "本机能力": "cpu"
-    case "播放引擎 mpv": "waveform.path.ecg"
-    case "缓存": "internaldrive"
-    case "日志": "doc.text"
-    case "备份与恢复": "arrow.up.arrow.down.circle"
-    case "推荐过滤": "line.3.horizontal.decrease.circle"
-    case "iCloud 同步": "icloud"
-    case "预设": "square.stack.3d.down.right"
-    case "默认发送的内容": "doc.text.magnifyingglass"
-    case "对话与保存": "bubble.left.and.bubble.right"
-    case "回答风格": "text.bubble"
-    case "AI 服务": "sparkles"
-    default: "circle"
+  /// 按各分组包装层在滚动视口里的位置计算当前分组；滚到底时最后一项（致谢）胜出。
+  private func syncActive(viewportHeight: CGFloat) {
+    guard !selection.isNavigating, viewportHeight > 0 else { return }
+    if contentEndY <= viewportHeight + 1, let last = Self.items.last {
+      selection.reveal(last)
+      return
     }
+    var current = Self.items[0]
+    for item in Self.items {
+      guard let y = anchors[item] else { continue }
+      if y <= Self.activationLine { current = item } else { break }
+    }
+    selection.reveal(current)
   }
 }
 
@@ -534,6 +506,7 @@ private struct SettingsSearchView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
+        Text("搜索结果").font(Theme.Font.title).foregroundStyle(Theme.text(scheme))
         if results.isEmpty {
           VStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(Theme.tertiaryText(scheme))
@@ -565,14 +538,14 @@ private struct SettingsSearchView: View {
           }
         }
       }
-      .padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: 760, alignment: .leading)
+      .padding(.horizontal, 28).padding(.top, 36).padding(.bottom, 28).frame(maxWidth: 760, alignment: .leading)
     }
   }
 }
 
 /// One titled card in the right pane. Every group uses this instead of a native `Form`, so the
 /// section heading, row heights and separators match the AI cards already in the window.
-private struct SettingsSectionCard<Content: View>: View {
+struct SettingsSectionCard<Content: View>: View {
   let title: String
   var footer: String?
   let content: Content
@@ -597,16 +570,6 @@ private struct SettingsSectionCard<Content: View>: View {
 }
 
 /// 设置 › 高级 › 备份与恢复: portable preferences; credentials are deliberately out of scope.
-private struct SettingsBackupPage: View {
-  @ObservedObject var settings: M7SettingsModel
-  var body: some View {
-    ScrollView {
-      SettingsSectionCard(title: "备份与恢复") { SettingsBackupContent(settings: settings) }
-        .padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: 760, alignment: .leading)
-    }
-  }
-}
-
 private struct SettingsBackupContent: View {
   @ObservedObject var settings: M7SettingsModel
   @Environment(\.colorScheme) private var scheme
@@ -632,44 +595,79 @@ private struct SettingsBackupContent: View {
   }
 }
 
-private struct SettingsCategoryView: View {
+/// 连续页面里的一个设置分组：大标题下按信息架构顺序列出本分组的卡片或专属视图。
+/// 每张卡片各自带锚点，供搜索命中和侧栏定位。
+private struct SettingsGroupSection: View {
   @ObservedObject var model: AppModel
   @ObservedObject var settings: M7SettingsModel
   let group: MacSettingGroup
-  let focusSection: String?
-  let focusRevision: Int
+  /// 本分组末尾显示的状态文字；只有触发操作时所在的分组会收到它。
+  var status: String? = nil
   @State private var confirmClear = false
   @Environment(\.colorScheme) private var scheme
 
-  private func anchor(_ title: String) -> String { "\(group.rawValue).\(title)" }
+  /// 分组标题与第一张卡片、以及卡片之间的间距，同时也是定位到卡片后的顶部留白。
+  private static let blockInset: CGFloat = 24
 
   var body: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-          ForEach(MacSettingsCatalog.sections(of: group), id: \.title) { section in
-            SettingsSectionCard(title: section.title, footer: footer(section.title)) {
-              cardRows(section)
-            }.id(anchor(section.title))
-          }
-          extraCards
-          if let status = settings.status {
-            Text(status).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-              .padding(.leading, 10)
-          }
-        }
-        .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 28)
-        .frame(maxWidth: 760, alignment: .leading)
-      }
-      .task(id: focusRevision) {
-        guard let section = focusSection else { return }
-        withAnimation(Theme.hoverAnimation) { proxy.scrollTo(section, anchor: .top) }
+    VStack(alignment: .leading, spacing: 0) {
+      Text(group.rawValue)
+        .font(Theme.Font.title).foregroundStyle(Theme.text(scheme))
+      blocks
+      if let status {
+        Text(status).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+          .padding(.leading, 10).padding(.top, 14)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .confirmationDialog("清除图片缓存？", isPresented: $confirmClear) {
       Button("清除", role: .destructive) { Task { await settings.clearImageCache() } }
       Button("取消", role: .cancel) {}
     } message: { Text("封面和头像会在浏览时重新加载。登录信息、下载文件和观看记录不受影响。") }
+  }
+
+  @ViewBuilder private var blocks: some View {
+    if group == .ai {
+      M8AISettingsView(model: model.aiSettings)
+    } else {
+      ForEach(MacSettingsNavigation.sectionTitles(for: group), id: \.self) { title in
+        sectionBlock(title)
+          .padding(.top, Self.blockInset)
+          .id(SettingsAnchor.card(group, title))
+      }
+    }
+  }
+
+  @ViewBuilder private func sectionBlock(_ title: String) -> some View {
+    switch (group, title) {
+    case (.general, "推荐过滤"):
+      RecommendationFilterSettingsView(model: model)
+    case (.general, "iCloud 同步"):
+      SyncSettingsPage()
+    case (.controls, "播放控制条"):
+      PlayerBarCustomizer(settings: settings, embedded: true)
+    case (.interface, "图片缓存"):
+      SettingsSectionCard(title: "图片缓存") {
+        SettingsCardRow(title: "封面与头像缓存", detail: "清除后浏览时会重新下载图片。") {
+          Button(settings.clearing ? "正在清除…" : "清除图片缓存") { confirmClear = true }
+            .disabled(!settings.canClearImages)
+        }
+      }
+    case (.network, "代理"):
+      SettingsSectionCard(title: "代理") {
+        ProxySettingsCard(model: model.proxySettingsModel).padding(.horizontal, 14).padding(.vertical, 10)
+      }
+    case (.advanced, "备份与恢复"):
+      SettingsSectionCard(title: "备份与恢复") {
+        SettingsBackupContent(settings: settings)
+      }
+    default:
+      if let section = MacSettingsCatalog.sections(of: group).first(where: { $0.title == title }) {
+        SettingsSectionCard(title: section.title, footer: footer(section.title)) {
+          cardRows(section)
+        }
+      }
+    }
   }
 
   @ViewBuilder private func cardRows(_ section: (title: String, descriptors: [MacSettingDescriptor])) -> some View {
@@ -748,28 +746,6 @@ private struct SettingsCategoryView: View {
         Button("截取画面") { settings.takeScreenshot() }
           .disabled(!model.canTakeScreenshot || model.screenshotBusy)
       }
-    default:
-      EmptyView()
-    }
-  }
-
-  @ViewBuilder private var extraCards: some View {
-    switch group {
-    case .interface:
-      SettingsSectionCard(title: "图片缓存") {
-        SettingsCardRow(title: "封面与头像缓存", detail: "清除后浏览时会重新下载图片。") {
-          Button(settings.clearing ? "正在清除…" : "清除图片缓存") { confirmClear = true }
-            .disabled(!settings.canClearImages)
-        }
-      }.id(anchor("图片缓存"))
-    case .network:
-      SettingsSectionCard(title: "代理") {
-        ProxySettingsCard(model: model.proxySettingsModel).padding(.horizontal, 14).padding(.vertical, 10)
-      }.id(anchor("代理"))
-    case .advanced:
-      SettingsSectionCard(title: "备份与恢复") {
-        SettingsBackupContent(settings: settings)
-      }.id(anchor("备份与恢复"))
     default:
       EmptyView()
     }
@@ -1056,8 +1032,8 @@ private struct DanmakuShieldSection: View {
 
 /// 设置 › 致谢: every open-source project Manping took code, resources or libraries from, from
 /// `Acknowledgements.all` (the same list the README and the About panel use). Bili.Copilot, the
-/// Windows original, leads in a card of its own.
-private struct AcknowledgementsPage: View {
+/// Windows original, leads in a card of its own. It is the last section of the continuous page.
+private struct AcknowledgementsSection: View {
   @Environment(\.colorScheme) private var scheme
   private var original: Acknowledgement? { Acknowledgements.all.first }
   private var noticesFolder: URL? {
@@ -1067,7 +1043,9 @@ private struct AcknowledgementsPage: View {
   }
 
   var body: some View {
-    ScrollView {
+    VStack(alignment: .leading, spacing: 18) {
+      Text(SettingsPage.acknowledgements.title)
+        .font(Theme.Font.title).foregroundStyle(Theme.text(scheme))
       VStack(alignment: .leading, spacing: 20) {
         Text("满屏站在这些开源项目之上。感谢每一位作者与维护者。")
           .font(Theme.Font.body).foregroundStyle(Theme.secondaryText(scheme))
@@ -1097,8 +1075,9 @@ private struct AcknowledgementsPage: View {
           }
         }
       }
-      .frame(maxWidth: 640, alignment: .leading).padding(20).frame(maxWidth: .infinity)
+      .frame(maxWidth: 640, alignment: .leading)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func featuredCard(_ entry: Acknowledgement) -> some View {

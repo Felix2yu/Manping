@@ -9,6 +9,8 @@ import SwiftUI
 
 struct PlayerBarCustomizer: View {
   @ObservedObject var settings: M7SettingsModel
+  /// `true` 嵌入设置窗口的连续滚动页：不自建滚动容器，标题由外层统一排版。
+  var embedded = false
   @ObservedObject private var store = PlayerBarStore.shared
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -111,20 +113,21 @@ struct PlayerBarCustomizer: View {
   // MARK: Body
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        behaviorSettings
-        header
-        previewCard
-        widthRow
-        palette
-        footer
+    Group {
+      if embedded {
+        VStack(alignment: .leading, spacing: 16) {
+          Text("播放控制条").font(Theme.Font.section).padding(.leading, 10)
+          editor
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        ScrollView {
+          editor
+            .padding(.horizontal, 28).padding(.top, 4).padding(.bottom, 24)
+        }
+        .scrollDisabled(drag != nil)
       }
-      .padding(.horizontal, 28).padding(.top, 4).padding(.bottom, 24)
-      .overlay { ghost }
-      .coordinateSpace(.named(Self.space))
     }
-    .scrollDisabled(drag != nil)
     .task {
       guard Self.debugDrag != nil else { return }
       try? await Task.sleep(for: .seconds(1))
@@ -132,9 +135,22 @@ struct PlayerBarCustomizer: View {
     }
   }
 
+  private var editor: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      behaviorSettings
+      header
+      previewCard
+      widthRow
+      palette
+      footer
+    }
+    .overlay { ghost }
+    .coordinateSpace(.named(Self.space))
+  }
+
   private var behaviorSettings: some View {
-    Form {
-      Section("样式") {
+    VStack(alignment: .leading, spacing: 18) {
+      SettingsSectionCard(title: "样式") {
         HStack(spacing: 12) {
           ForEach(PlayerControlBarPosition.allCases, id: \.self) { option in
             Button { settings.set(.playerControlBarPosition, .text(option.rawValue)) } label: {
@@ -151,24 +167,25 @@ struct PlayerBarCustomizer: View {
             .buttonStyle(.plain)
           }
         }
-        .padding(.vertical, 4)
+        .padding(14)
       }
-      Section {
-        SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(.playerControlBarIdleDelay))
-        SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(.playerControlBarChapters))
-        SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(.playerArrowAction))
-        if PlayerArrowAction(settings: settings.values) == .seek {
-          SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(.stepForward))
-          SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(.stepBackward))
-        }
-        SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(.bottomProgress))
-      } header: {
-        Text("行为")
-      } footer: {
-        Text("顶部和底部都会在鼠标空闲后自动隐藏，只改变控制条的位置。")
+      SettingsSectionCard(title: "行为", footer: "顶部和底部都会在鼠标空闲后自动隐藏，只改变控制条的位置。") {
+        behaviorRows
       }
     }
-    .formStyle(.grouped)
+  }
+
+  @ViewBuilder private var behaviorRows: some View {
+    let keys: [MacSettingKey] = {
+      var keys: [MacSettingKey] = [.playerControlBarIdleDelay, .playerControlBarChapters, .playerArrowAction]
+      if PlayerArrowAction(settings: settings.values) == .seek { keys += [.stepForward, .stepBackward] }
+      keys.append(.bottomProgress)
+      return keys
+    }()
+    ForEach(Array(keys.enumerated()), id: \.element) { index, key in
+      SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(key), card: true)
+      if index < keys.count - 1 { Hairline().padding(.leading, 14) }
+    }
   }
 
   private struct PositionPreview: View {
@@ -367,6 +384,7 @@ struct PlayerBarCustomizer: View {
         Text("不在控制条上的项目，始终可以在「更多」菜单里找到。").font(Theme.Font.caption)
           .foregroundStyle(Theme.tertiaryText(scheme))
       }
+      .padding(.leading, 10)
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 10)], spacing: 10) {
         ForEach(PlayerBarItem.allCases, id: \.self) { item in paletteCard(item) }
       }
@@ -397,6 +415,7 @@ struct PlayerBarCustomizer: View {
       Text("固定区：左侧播放、下一个、时间；居中的弹幕开关与弹幕输入框；最右「更多」。")
       Text("「更多」菜单固定在最右，最后一项是「自定义控制条…」。直播间会跳过不支持的项目。")
     }.font(Theme.Font.caption).foregroundStyle(Theme.tertiaryText(scheme))
+      .padding(.leading, 10)
   }
 
   // MARK: Floating thumbnail
