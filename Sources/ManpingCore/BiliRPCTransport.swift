@@ -49,20 +49,49 @@ public actor NativeBiliRPCTransport: BiliRPCTransport {
   private var stopping: Task<Void, Never>?
   private var closed = false
   private let maxConcurrentCalls: Int
+  private let relay: RPCProxyRelay?
 
   public init(maxConcurrentCalls: Int = 16) throws {
     guard (1...64).contains(maxConcurrentCalls) else { throw BiliRPCError.invalidArgument }
     self.maxConcurrentCalls = maxConcurrentCalls
-    let transport = try HTTP2ClientTransport.TransportServices(
-      target: .dns(host: Self.host, port: 443), transportSecurity: .tls,
-      config: .defaults { $0.compression.enabledAlgorithms = [.gzip, .deflate] })
-    client = GRPCClient(transport: transport)
+    // Network.framework does not use the system proxy. When one is configured, tunnel gRPC
+    // through it: the local relay connects to the real host through the proxy, while the gRPC
+    // client still sends the real host as its TLS SNI and :authority.
+    var relay: RPCProxyRelay?
+    var config = HTTP2ClientTransport.TransportServices.Config.defaults {
+      $0.compression.enabledAlgorithms = [.gzip, .deflate]
+    }
+    let target: any ResolvableTarget
+    if let endpoint = RPCSystemProxy.endpoint(for: Self.host) {
+      do {
+        let proxyRelay = RPCProxyRelay(
+          endpoint: endpoint, targetHost: Self.host, targetPort: 443)
+        let port = try proxyRelay.start()
+        relay = proxyRelay
+        target = ResolvableTargets.IPv4.ipv4(address: "127.0.0.1", port: Int(port))
+        config.http2.authority = Self.host
+      } catch {
+        throw BiliRPCError.sanitized(error)
+      }
+    } else {
+      target = ResolvableTargets.DNS(host: Self.host, port: 443)
+    }
+    do {
+      let transport = try HTTP2ClientTransport.TransportServices(
+        target: target, transportSecurity: .tls, config: config)
+      client = GRPCClient(transport: transport)
+      self.relay = relay
+    } catch {
+      relay?.stop()
+      throw BiliRPCError.sanitized(error)
+    }
   }
 
   // Test injection retains the exact production NIOTS pipeline without opening a remote connection.
   init(client: GRPCClient<HTTP2ClientTransport.TransportServices>, maxConcurrentCalls: Int = 16) {
     self.client = client
     self.maxConcurrentCalls = maxConcurrentCalls
+    self.relay = nil
   }
 
   public func unary<Request: SwiftProtobuf.Message, Response: SwiftProtobuf.Message>(
@@ -113,6 +142,7 @@ public actor NativeBiliRPCTransport: BiliRPCTransport {
       }
       guard !closed else { return }
       closed = true
+      relay?.stop()
       client.beginGracefulShutdown()
       guard let connections else { return }
       let cancelCalls = Array(calls.values)
@@ -133,6 +163,7 @@ public actor NativeBiliRPCTransport: BiliRPCTransport {
   }
 
   deinit {
+    relay?.stop()
     connections?.cancel()
     client.beginGracefulShutdown()
     for cancel in calls.values { cancel() }

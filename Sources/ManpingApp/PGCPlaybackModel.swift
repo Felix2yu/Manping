@@ -200,7 +200,7 @@ import VideoToolbox
         let displayed = DanmakuBatchAggregator.aggregate(
           comments, configuration: .load(from: PerformanceEnvironment.defaults))
         player.loadDanmakuTrack(displayed, raw: comments)
-        player.startDanmakuRefresh { try await service.comments(cid: cid) }
+        player.startDanmakuRefresh { try await self.service.comments(cid: cid) }
       } catch is CancellationError { throw CancellationError() } catch {
         try await check(revision, expected: expected)
         player.status = "没能加载弹幕：\(error.localizedDescription)"

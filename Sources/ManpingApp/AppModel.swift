@@ -2112,7 +2112,7 @@ import WebKit
             let displayed = DanmakuBatchAggregator.aggregate(
               comments, configuration: .load(from: PerformanceEnvironment.defaults))
             player.loadDanmakuTrack(displayed, raw: comments)
-            player.startDanmakuRefresh { try await service.comments(cid: cid) }
+            player.startDanmakuRefresh { try await self.service.comments(cid: cid) }
           } catch is CancellationError { return } catch {
             if (try? await checkCurrentLoad(loadGeneration, expected: expected)) != nil {
               player.status = "没能加载弹幕：\(error.localizedDescription)"
@@ -2272,7 +2272,7 @@ import WebKit
         let displayed = DanmakuBatchAggregator.aggregate(
           lines, configuration: .load(from: PerformanceEnvironment.defaults))
         player.loadDanmakuTrack(displayed, raw: lines)
-        player.startDanmakuRefresh { try await service.comments(cid: cid) }
+        player.startDanmakuRefresh { try await self.service.comments(cid: cid) }
       } catch is CancellationError {} catch {
         if (try? await checkCurrentLoad(loadGeneration, expected: expected)) != nil {
           self.error = error.localizedDescription
