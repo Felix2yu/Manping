@@ -47,3 +47,14 @@ node_modules/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 跨仓库 .gitignore 基线补齐（见 Felix2yu/.github docs/repo-baseline.md 第六节）
+.mimocode/
+.codebuddy/
+.idea/
+*.swp
+*.tmp
+*.bak
+*.log
+.env
+secrets/
