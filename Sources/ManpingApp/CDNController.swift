@@ -28,11 +28,17 @@ struct ProxyHealthFetcher: CDNRangeFetching {
 
   struct Settings: Equatable {
     var auto = true, multiSource = true, stallRecovery = true, smartCache = true, adaptiveQuality = true
+    var skipProbe = false
     var profile = CDNRefreshProfile.balanced
     var userForwardMB = 300.0, userBackMB = 0.0
     init() {}
     init(_ settings: MacSettings) {
-      auto = settings.bool(.cdnAuto); multiSource = settings.bool(.cdnMultiSource)
+      auto = settings.bool(.cdnAuto)
+      // Parallel nodes fetch overlapping ranges; 低流量模式 keeps the stored choice intact
+      // but never spends that extra bandwidth.
+      multiSource = settings.bool(.cdnMultiSource) && !settings.bool(.lowDataMode)
+      // 低流量模式 reuses cached results or the issued node, never spending bytes on a probe.
+      skipProbe = LowDataPolicy.skipCDNBenchmark(settings)
       stallRecovery = settings.bool(.cdnStallRecovery); smartCache = settings.bool(.smartCache)
       adaptiveQuality = settings.bool(.adaptiveQuality)
       profile = CDNRefreshProfile(rawValue: settings.text(.cdnRefresh)) ?? .balanced
@@ -205,7 +211,7 @@ struct ProxyHealthFetcher: CDNRangeFetching {
       learned: store.learned(), disabled: store.disabled)
     relay.setDisabled(Set(store.disabled.map(\.name)))
 
-    if allowProbe, settings.auto || manualHost != nil, sample != nil || issuedVideo.count > 1 {
+    if allowProbe, !settings.skipProbe, settings.auto || manualHost != nil, sample != nil || issuedVideo.count > 1 {
       // The relay recovers from a dead node by itself, so it waits less; the fastest nodes
       // answer first, so even a partial quick round names the right pool.
       await ensureResults(sample: sample, issued: issuedVideo, budgetSeconds: settings.multiSource ? 1.5 : 3.5,

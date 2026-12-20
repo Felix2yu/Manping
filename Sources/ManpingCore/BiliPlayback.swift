@@ -213,19 +213,32 @@ public struct PlaybackPreferences: Sendable, Equatable {
   public var codec: PlaybackCodec
   public var quality: Int?
   public var lastQuality: Int?
+  /// An upper bound from 低流量模式. It never changes `quality` or `lastQuality`, so switching
+  /// the mode off restores the user's saved choice.
+  public var qualityCeiling: Int?
+  /// Codec preference order from 低流量模式; nil keeps `codec`. Each entry is only used when the
+  /// device can decode it in hardware (already enforced by the `supported` filter).
+  public var codecOrder: [PlaybackCodec]?
   public var avoidP2P: Bool
   public var audio: PlaybackAudioPreference
+  /// Downgrade of 「首选音质」 from 低流量模式; nil keeps `audio`. An explicit `audioStreamID`
+  /// still wins, so a track the user picked by hand is never overridden.
+  public var audioCeiling: PlaybackAudioPreference?
   public var audioStreamID: String?
   public init(
     codec: PlaybackCodec = .h264, quality: Int? = nil,
-    lastQuality: Int? = nil, avoidP2P: Bool = false,
-    audio: PlaybackAudioPreference = .auto, audioStreamID: String? = nil
+    lastQuality: Int? = nil, qualityCeiling: Int? = nil, codecOrder: [PlaybackCodec]? = nil,
+    avoidP2P: Bool = false, audio: PlaybackAudioPreference = .auto,
+    audioCeiling: PlaybackAudioPreference? = nil, audioStreamID: String? = nil
   ) {
     self.codec = codec
     self.quality = quality
     self.lastQuality = lastQuality
+    self.qualityCeiling = qualityCeiling
+    self.codecOrder = codecOrder
     self.avoidP2P = avoidP2P
     self.audio = audio
+    self.audioCeiling = audioCeiling
     self.audioStreamID = audioStreamID
   }
 }
@@ -264,13 +277,14 @@ public enum PlaybackSelector {
       $0.quality < $1.quality || ($0.quality == $1.quality && $0.bandwidth < $1.bandwidth)
     }
     let preferredKinds: [PlaybackAudioKind]
-    switch preferences.audio {
+    switch preferences.audioCeiling ?? preferences.audio {
     case .auto: preferredKinds = [.dolby, .hires, .flac, .aac]
     case .hires: preferredKinds = [.hires, .flac]
     case .flac: preferredKinds = [.flac, .hires]
     case .dolby: preferredKinds = [.dolby]
     case .aac: preferredKinds = [.aac]
     }
+    // An explicit track (picked by hand) still wins over the data-saving downgrade.
     let preferredAudio = preferences.audioStreamID.flatMap { id in eligibleAudio.first { $0.id == id } }
       ?? preferredKinds.lazy.compactMap { kind in
         eligibleAudio.filter({ $0.audioKind == kind }).max {
@@ -284,14 +298,18 @@ public enum PlaybackSelector {
     // With no preference yet, start at 1080P 60 (116) rather than 8K / Dolby Vision: the
     // highest tiers start slowly and stall on ordinary networks. A request below every
     // available tier falls back to the lowest tier, not the highest.
-    let requested = preferences.quality ?? preferences.lastQuality ?? PlaybackSelector.defaultQualityCeiling
+    var requested = preferences.quality ?? preferences.lastQuality ?? PlaybackSelector.defaultQualityCeiling
+    if let ceiling = preferences.qualityCeiling { requested = min(requested, ceiling) }
     let quality = qualities.first(where: { $0 <= requested }) ?? qualities[qualities.count - 1]
     let candidates = eligible.filter { $0.quality == quality }.sorted {
       $0.bandwidth > $1.bandwidth
     }
+    // Low-data mode supplies AV1 → HEVC → H.264; the default keeps the user's 首选编码 with an
+    // H.264 fallback. `supported` already removed codecs the device cannot decode in hardware.
+    let codecSequence = preferences.codecOrder ?? [preferences.codec, .h264]
     let video =
-      candidates.first(where: { preferences.codec.matches($0) })
-      ?? candidates.first(where: { PlaybackCodec.h264.matches($0) }) ?? candidates[0]
+      codecSequence.lazy.compactMap { codec in candidates.first(where: { codec.matches($0) }) }.first
+      ?? candidates[0]
     func selectedURL(_ stream: MediaStream) throws -> URL {
       guard preferences.avoidP2P else { return stream.url }
       guard let url = ([stream.url] + stream.backupURLs).first(where: { !isP2P($0) }) else {

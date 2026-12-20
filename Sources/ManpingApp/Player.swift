@@ -364,15 +364,18 @@ enum MpvParkingBudget {
     rebuildDanmakuTrack(with: displayed)
   }
   /// Periodically re-fetches the VOD danmaku list while playback is running. `fetch` returns
-  /// raw comments for this media; a new media reset or shutdown cancels the loop.
-  func startDanmakuRefresh(interval: TimeInterval = PlayerModel.danmakuRefreshInterval,
+  /// raw comments for this media; a new media reset or shutdown cancels the loop. An explicit
+  /// `interval` (e.g. from a test) wins; otherwise 低流量模式 lengthens the default interval.
+  func startDanmakuRefresh(interval: TimeInterval? = nil,
     fetch: @escaping @Sendable () async throws -> [DanmakuComment]) {
     danmakuRefreshTask?.cancel()
     danmakuRefreshTask = nil
-    guard interval.isFinite, interval > 0 else { return }
+    let effective = interval ?? LowDataPolicy.danmakuRefreshSeconds(
+      MacSettings.load(from: PerformanceEnvironment.defaults)) ?? Self.danmakuRefreshInterval
+    guard effective.isFinite, effective > 0 else { return }
     danmakuRefreshTask = Task { [weak self] in
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+        do { try await Task.sleep(for: .seconds(effective)) } catch { return }
         guard let self, !Task.isCancelled else { return }
         guard !self.paused, !self.eofReached, !self.terminalFailure else { continue }
         let raw: [DanmakuComment]

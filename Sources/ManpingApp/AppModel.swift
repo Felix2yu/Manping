@@ -343,10 +343,13 @@ import WebKit
       ?? .h264,
     quality: PerformanceEnvironment.defaults.object(forKey: "preferredVideoQuality") as? Int,
     lastQuality: PerformanceEnvironment.defaults.object(forKey: "lastVideoQuality") as? Int,
+    qualityCeiling: LowDataPolicy.qualityCeiling(MacSettings.load(from: PerformanceEnvironment.defaults)),
+    codecOrder: LowDataPolicy.codecOrder(MacSettings.load(from: PerformanceEnvironment.defaults)),
     avoidP2P: PerformanceEnvironment.defaults.bool(forKey: "playWithoutP2P"),
     audio: PlaybackAudioPreference(
       rawValue: PerformanceEnvironment.defaults.string(forKey: "Manping.audioQuality") ?? "")
       ?? .auto,
+    audioCeiling: LowDataPolicy.audioCeiling(MacSettings.load(from: PerformanceEnvironment.defaults)),
     audioStreamID: PerformanceEnvironment.defaults.string(forKey: "Manping.selectedAudioStreamID"))
   {
     // Codec, quality and P2P mirror settings that `M7SettingsModel` stores; only the last
@@ -605,6 +608,7 @@ import WebKit
   @Published private(set) var appSettings: MacSettings = {
     let settings = MacSettings.load(from: PerformanceEnvironment.defaults)
     ThemePalette.shared.apply(hex: settings.text(.accentColor))
+    ImageCache.setLowDataMode(settings.bool(.lowDataMode))
     return settings
   }()
   private let scrollAcceleration = M7ScrollAcceleration()
@@ -879,11 +883,17 @@ import WebKit
     playbackPreferences.codec = PlaybackCodec(rawValue: settings.text(.codec)) ?? .h264
     playbackPreferences.quality =
       settings.number(.quality) > 0 ? Int(settings.number(.quality)) : nil
+    playbackPreferences.qualityCeiling = LowDataPolicy.qualityCeiling(settings)
+    playbackPreferences.codecOrder = LowDataPolicy.codecOrder(settings)
+    // Cover views read this synchronously, so it cannot wait for the actor.
+    ImageCache.setLowDataMode(settings.bool(.lowDataMode))
     playbackPreferences.avoidP2P = settings.bool(.avoidP2P)
     let audioPreference = PlaybackAudioPreference(rawValue: settings.text(.audioQuality)) ?? .auto
     if playbackPreferences.audio != audioPreference { playbackPreferences.audioStreamID = nil }
     playbackPreferences.audio = audioPreference
+    playbackPreferences.audioCeiling = LowDataPolicy.audioCeiling(settings)
     pgcPlayback?.updatePreferences(playbackPreferences)
+    livePlayback?.applyLowDataMode(settings)
     scrollAcceleration.setEnabled(settings.bool(.scrollAcceleration))
     configureNotifications()
     for target in [player, pgcPlayback?.player].compactMap({ $0 }) {

@@ -288,7 +288,7 @@ final class M7SettingsTests: XCTestCase {
       ["画质与音质", "画面与全屏", "进度与倍速", "连续播放", "历史与续播", "省电"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .danmaku).map(\.title), ["外观", "显示与屏蔽"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .live).map(\.title), ["纯享", "画面特效", "送礼"])
-    XCTAssertEqual(MacSettingsCatalog.sections(of: .network).map(\.title), ["节点优选", "缓冲"])
+    XCTAssertEqual(MacSettingsCatalog.sections(of: .network).map(\.title), ["流量", "节点优选", "缓冲"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .download).map(\.title), ["下载", "截图"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .notifications).map(\.title), ["系统通知", "呈现方式"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .privacy).map(\.title), ["观看数据", "本机能力"])
@@ -308,7 +308,7 @@ final class M7SettingsTests: XCTestCase {
     XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .playback),
       ["画质与音质", "画面与全屏", "进度与倍速", "连续播放", "历史与续播", "省电"])
     XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .danmaku), ["外观", "显示与屏蔽"])
-    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .network), ["节点优选", "缓冲", "代理"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .network), ["流量", "节点优选", "缓冲", "代理"])
     XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .advanced),
       ["播放引擎 mpv", "缓存", "日志", "备份与恢复"])
     XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .ai),
