@@ -840,4 +840,11 @@ final class RPCTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(page.nextIndex, 1200)
   }
 
+  func testRPCDescriptionsAreReadableAndDoNotExposeServerMessages() {
+    XCTAssertEqual(BiliRPCError.unavailable.localizedDescription, "无法连接哔哩哔哩，请检查网络或代理后重试。")
+    XCTAssertEqual(BiliRPCError.serverStatus(5).localizedDescription, "哔哩哔哩暂时无法响应（5），请稍后重试。")
+    XCTAssertEqual(BiliRPCError.invalidPayload("secret-server-body").localizedDescription, "服务器返回的数据无法解析。")
+    XCTAssertFalse(BiliRPCError.invalidPayload("secret-server-body").localizedDescription.contains("secret"))
+  }
+
 }
