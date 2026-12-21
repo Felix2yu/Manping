@@ -373,6 +373,14 @@ final class M7SettingsTests: XCTestCase {
       capabilities: Set(MacSettingKey.allCases)))
     XCTAssertEqual(settings.number(.liveDanmakuAggregationWindow),
       DanmakuBatchAggregator.Configuration.maximumWindow)
+
+    let similarity = MacSettingsCatalog.descriptor(.liveDanmakuAggregationSimilarity)
+    guard case .number(let similarityRange, _) = similarity.control else {
+      return XCTFail("相似度阈值应为数值设置")
+    }
+    XCTAssertEqual(similarityRange.lowerBound, DanmakuBatchAggregator.Configuration.minimumSimilarity)
+    XCTAssertEqual(similarityRange.upperBound, DanmakuBatchAggregator.Configuration.maximumSimilarity)
+    XCTAssertEqual(similarity.defaultValue, .number(DanmakuBatchAggregator.Configuration.defaultSimilarity))
   }
 
 }

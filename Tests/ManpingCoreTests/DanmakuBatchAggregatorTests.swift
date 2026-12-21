@@ -137,6 +137,154 @@ final class DanmakuBatchAggregatorTests: XCTestCase {
     XCTAssertEqual(output.filter { $0.text == "吃麻辣烫" }.map(\.displayText), ["吃麻辣烫 ×11"])
   }
 
+  func testSimilarTextsMergeIntoTheFirstGroupWithinTheWindow() {
+    var aggregator = DanmakuBatchAggregator()
+    for (index, text) in ["哈哈哈哈", "哈哈哈哈哈", "哈哈哈啊哈"].enumerated() {
+      XCTAssertTrue(aggregator.ingest(DanmakuComment(time: Double(index) * 0.1, text: text),
+        at: Double(index) * 0.1))
+    }
+    let output = aggregator.flush(at: 2)
+    XCTAssertEqual(output.count, 1)
+    XCTAssertEqual(output.first?.text, "哈哈哈哈", "the first text stays the group's source text")
+    XCTAssertEqual(output.first?.displayText, "哈哈哈哈 ×3")
+  }
+
+  func testSimilarityThresholdSeparatesUnrelatedTextsAndHonoursExactMode() {
+    var aggregator = DanmakuBatchAggregator()
+    aggregator.ingest(DanmakuComment(time: 0, text: "干杯"), at: 0)
+    aggregator.ingest(DanmakuComment(time: 0.1, text: "干杯干杯"), at: 0.1)
+    aggregator.ingest(DanmakuComment(time: 0.2, text: "干杯"), at: 0.2)
+    let output = aggregator.flush(at: 2)
+    XCTAssertEqual(output.map(\.text), ["干杯", "干杯干杯"])
+    XCTAssertEqual(output.map(\.displayText), ["干杯 ×2", nil])
+
+    var exactOnly = DanmakuBatchAggregator(configuration: .init(similarity: 1))
+    exactOnly.ingest(DanmakuComment(time: 0, text: "全员都要"), at: 0)
+    exactOnly.ingest(DanmakuComment(time: 0.1, text: "全员都要啊"), at: 0.1)
+    XCTAssertEqual(exactOnly.flush(at: 2).map(\.displayText), [nil, nil])
+
+    var colored = DanmakuBatchAggregator()
+    colored.ingest(DanmakuComment(time: 0, color: 0xffffff, text: "全员都要"), at: 0)
+    colored.ingest(DanmakuComment(time: 0.1, color: 0xff0000, text: "全员都要啊"), at: 0.1)
+    XCTAssertEqual(colored.flush(at: 2).map(\.displayText), [nil, nil],
+      "similar texts of another colour must stay separate")
+  }
+
+  func testVodTrackMergesSimilarLinesAndKeepsTheFirstCommentTime() {
+    let comments = [
+      DanmakuComment(time: 10, text: "全员都要"),
+      DanmakuComment(time: 10.2, text: "全员都要啊"),
+      DanmakuComment(time: 10.4, text: "全员都要吧"),
+      DanmakuComment(time: 12, text: "下一页"),
+    ]
+    let merged = DanmakuBatchAggregator.aggregate(comments, configuration: .init(window: 5))
+    XCTAssertEqual(merged.map(\.text), ["全员都要", "下一页"])
+    XCTAssertEqual(merged.map(\.displayText), ["全员都要 ×3", nil])
+    XCTAssertEqual(merged.first?.time, 10)
+
+    let exact = DanmakuBatchAggregator.aggregate(comments,
+      configuration: .init(window: 5, similarity: 1))
+    XCTAssertEqual(exact.count, 4)
+  }
+
+  func testTextSimilarityReportsThresholdBoundariesAndGraphemeCounts() {
+    XCTAssertEqual(DanmakuBatchAggregator.textSimilarity("干杯", "干杯", minimum: 1), 1)
+    XCTAssertEqual(DanmakuBatchAggregator.textSimilarity("全员都要", "全员都要啊", minimum: 0.8) ?? 0,
+      0.8, accuracy: 1e-9, "four to five characters with one edit is exactly 80%")
+    XCTAssertNil(DanmakuBatchAggregator.textSimilarity("全员都要", "全员都要啊", minimum: 0.81))
+    XCTAssertNil(DanmakuBatchAggregator.textSimilarity("干杯", "干杯干杯", minimum: 0.8))
+    XCTAssertEqual(DanmakuBatchAggregator.textSimilarity("abc", "abd", minimum: 0.66) ?? 0,
+      2.0 / 3.0, accuracy: 1e-9)
+    XCTAssertNil(DanmakuBatchAggregator.textSimilarity("", "干杯", minimum: 0.5))
+    XCTAssertEqual(DanmakuBatchAggregator.textSimilarity("", "", minimum: 0.5) ?? 0, 1)
+    XCTAssertEqual(DanmakuBatchAggregator.textSimilarity("😀加油啊吧", "😀加油啊哈", minimum: 0.8) ?? 0,
+      0.8, accuracy: 1e-9, "emoji count as one character, not several scalars")
+    XCTAssertEqual(DanmakuBatchAggregator.textSimilarity("abc", "abd", minimum: 0.5),
+      DanmakuBatchAggregator.textSimilarity("abd", "abc", minimum: 0.5))
+  }
+
+  func testSimilarTextPicksTheMostSimilarGroupInsteadOfTheOldest() {
+    var aggregator = DanmakuBatchAggregator(configuration: .init(similarity: 0.5))
+    aggregator.ingest(DanmakuComment(time: 0, text: "aabbbb"), at: 0)
+    aggregator.ingest(DanmakuComment(time: 0.1, text: "aaaaaa"), at: 0.1)
+    XCTAssertEqual(aggregator.pendingCount, 2, "the two groups are below the threshold to each other")
+    aggregator.ingest(DanmakuComment(time: 0.2, text: "aaaaab"), at: 0.2)
+    let output = aggregator.flush(at: 2)
+    XCTAssertEqual(output.map(\.text), ["aabbbb", "aaaaaa"])
+    XCTAssertEqual(output.map(\.displayText), [nil, "aaaaaa ×2"],
+      "the newer group at 5/6 similarity wins over the older group at 1/2")
+  }
+
+  func testSimilarMergingRespectsTheCountLimitAndSealsBeforeStartingAnotherGroup() {
+    var aggregator = DanmakuBatchAggregator(configuration: .init(similarity: 0.8, maximumCount: 3))
+    for (index, text) in ["全员都要", "全员都要啊", "全员都要吧"].enumerated() {
+      XCTAssertTrue(aggregator.ingest(DanmakuComment(time: Double(index) * 0.1, text: text),
+        at: Double(index) * 0.1))
+    }
+    XCTAssertEqual(aggregator.pendingCount, 0, "reaching the count limit seals the similar group")
+    XCTAssertTrue(aggregator.ingest(DanmakuComment(time: 0.3, text: "全员都要哟"), at: 0.3))
+    XCTAssertEqual(aggregator.pendingCount, 1)
+    let output = aggregator.flush(at: 2)
+    XCTAssertEqual(output.map(\.text), ["全员都要", "全员都要哟"])
+    XCTAssertEqual(output.map(\.displayText), ["全员都要 ×3", nil])
+  }
+
+  func testSimilarMergingRespectsTheGroupLimitAndWindowBoundary() {
+    var limited = DanmakuBatchAggregator(configuration: .init(maximumGroups: 1))
+    limited.ingest(DanmakuComment(time: 0, text: "哈哈哈哈"), at: 0)
+    limited.ingest(DanmakuComment(time: 0.1, text: "干杯干杯"), at: 0.1)
+    limited.ingest(DanmakuComment(time: 0.2, text: "干杯干杯啊"), at: 0.2)
+    let output = limited.flush(at: 2)
+    XCTAssertEqual(output.map(\.text), ["哈哈哈哈", "干杯干杯"])
+    XCTAssertEqual(output.map(\.displayText), [nil, "干杯干杯 ×2"])
+
+    var windowed = DanmakuBatchAggregator(configuration: .init(window: 1))
+    windowed.ingest(DanmakuComment(time: 10, text: "全员都要"), at: 10)
+    windowed.ingest(DanmakuComment(time: 10.5, text: "全员都要啊"), at: 10.5)
+    XCTAssertTrue(windowed.flush(at: 10.999).isEmpty)
+    XCTAssertEqual(windowed.flush(at: 11).map(\.displayText), ["全员都要 ×2"])
+    windowed.ingest(DanmakuComment(time: 11, text: "全员都要吧"), at: 11)
+    XCTAssertEqual(windowed.flush(at: 12).map(\.text), ["全员都要吧"])
+    XCTAssertTrue(windowed.flush(at: 12).isEmpty, "the closed window already emitted its line")
+  }
+
+  func testLiveSimilarVotesMergeWhileFixedModesAndEmotesPassThrough() {
+    var aggregator = DanmakuBatchAggregator()
+    for (index, text) in ["全员都要", "全员都要啊", "全员都要吧"].enumerated() {
+      XCTAssertTrue(aggregator.ingest(LiveDanmaku(user: "u\(index)", text: text),
+        at: Double(index) * 0.1))
+    }
+    XCTAssertTrue(aggregator.ingest(LiveDanmaku(user: "top", text: "全员都要", mode: 5), at: 0.4))
+    XCTAssertTrue(aggregator.ingest(LiveDanmaku(user: "emote", text: "全员都要",
+      emotes: .object(["1": .string("url")])), at: 0.5))
+    let output = aggregator.flush(at: 2)
+    XCTAssertEqual(output.count, 3)
+    XCTAssertEqual(output.first { $0.mode == 1 }?.displayText, "全员都要 ×3")
+    XCTAssertEqual(output.compactMap(\.displayText), ["全员都要 ×3"],
+      "the fixed top comment and the emote message pass through unmerged")
+
+    var exact = DanmakuBatchAggregator(configuration: .init(similarity: 1))
+    for _ in 0..<2 { exact.ingest(DanmakuComment(time: 0, text: "干杯"), at: 0) }
+    XCTAssertEqual(exact.flush(at: 2).map(\.displayText), ["干杯 ×2"],
+      "identical text still merges at a 100% threshold")
+  }
+
+  func testSimilarityPreferenceLoadsDefaultsAndClampsStoredValues() {
+    let defaults = MemoryPreferences()
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).similarity, 0.8)
+    defaults.set(0.6, forKey: DanmakuBatchAggregator.Configuration.similarityKey)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).similarity, 0.6)
+    defaults.set(5.0, forKey: DanmakuBatchAggregator.Configuration.similarityKey)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).similarity,
+      DanmakuBatchAggregator.Configuration.maximumSimilarity)
+    defaults.set(0.1, forKey: DanmakuBatchAggregator.Configuration.similarityKey)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults).similarity,
+      DanmakuBatchAggregator.Configuration.minimumSimilarity)
+    XCTAssertEqual(DanmakuBatchAggregator.Configuration(similarity: .nan).similarity, 0.8)
+    XCTAssertNotEqual(DanmakuBatchAggregator.Configuration(similarity: 0.8),
+      DanmakuBatchAggregator.Configuration(similarity: 0.9), "a threshold change must rebuild the aggregator")
+  }
+
   func testConfigurationDefaultsAndStoredLimitsAreBounded() {
     let defaults = MemoryPreferences()
     XCTAssertEqual(DanmakuBatchAggregator.Configuration.load(from: defaults), .init())

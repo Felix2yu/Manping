@@ -830,6 +830,7 @@ private struct NumberUnit {
     case .stepForward, .stepBackward, .cacheSeconds: symbol = "秒"; fractionDigits = 0...0
     case .playerControlBarIdleDelay: symbol = "秒"; fractionDigits = 0...2
     case .liveDanmakuAggregationWindow: symbol = "秒"; fractionDigits = 0...1
+    case .liveDanmakuAggregationSimilarity: symbol = "%"; scale = 100; fractionDigits = 0...0
     case .volume, .maxVolume: symbol = "%"; fractionDigits = 0...0
     case .danmakuOpacity: symbol = "%"; scale = 100; fractionDigits = 0...0
     case .cacheMB, .backCacheMB: symbol = "MB"; fractionDigits = 0...0

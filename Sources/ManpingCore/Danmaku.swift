@@ -32,21 +32,26 @@ public struct DanmakuComment: Equatable, Sendable {
 ///
 /// A group covers the half-open interval `[first media time, first + window)`; `window` is a
 /// live-only preference, so each segment is counted on its own and a long stream never becomes one
-/// whole-video total. Its key is the exact text, color and mode; sender identity is deliberately
-/// absent. Non-scrolling, rich and unknown comments pass through. At the group limit the oldest
-/// group is sealed to free a slot, so a late duplicate still joins a group instead of leaking as
-/// separate lines; at the count limit a group is sealed and later comments start another group.
-/// Neither limit silently discards a line. Published comments are values and are never rewritten
-/// by a later ingest.
+/// whole-video total. Its key is the color and mode plus the text; a comment joins a group whose
+/// text is at least `similarity` close (normalised Levenshtein), so near-duplicates merge too.
+/// Sender identity is deliberately absent. Non-scrolling, rich and unknown comments pass through.
+/// At the group limit the oldest group is sealed to free a slot, so a late duplicate still joins a
+/// group instead of leaking as separate lines; at the count limit a group is sealed and later
+/// comments start another group. Neither limit silently discards a line. Published comments are
+/// values and are never rewritten by a later ingest.
 public struct DanmakuBatchAggregator: Sendable {
   public struct Configuration: Sendable, Equatable {
     public static let enabledKey = "Manping.liveDanmakuAggregation"
     public static let windowKey = "Manping.liveDanmakuAggregationWindow"
+    public static let similarityKey = "Manping.liveDanmakuAggregationSimilarity"
     public static let maximumGroupsKey = "Manping.liveDanmakuAggregationMaxGroups"
     public static let maximumCountKey = "Manping.liveDanmakuAggregationMaxCount"
     public static let defaultWindow: TimeInterval = 1
     public static let minimumWindow: TimeInterval = 0.5
     public static let maximumWindow: TimeInterval = 60
+    public static let defaultSimilarity = 0.8
+    public static let minimumSimilarity = 0.5
+    public static let maximumSimilarity = 1.0
     public static let defaultMaximumGroups = 256
     public static let defaultMaximumCount = 100
     public static let maximumAllowedGroups = 256
@@ -55,14 +60,19 @@ public struct DanmakuBatchAggregator: Sendable {
     public var enabled: Bool
     /// Length of one counting segment, in media-clock seconds.
     public var window: TimeInterval
+    /// Text similarity threshold in `0.5...1` (1 merges only identical text).
+    public var similarity: Double
     public var maximumGroups: Int
     public var maximumCount: Int
 
     public init(enabled: Bool = true, window: TimeInterval = Self.defaultWindow,
+      similarity: Double = Self.defaultSimilarity,
       maximumGroups: Int = Self.defaultMaximumGroups, maximumCount: Int = Self.defaultMaximumCount) {
       self.enabled = enabled
       self.window = window.isFinite ? min(Self.maximumWindow, max(Self.minimumWindow, window))
         : Self.defaultWindow
+      self.similarity = similarity.isFinite
+        ? min(Self.maximumSimilarity, max(Self.minimumSimilarity, similarity)) : Self.defaultSimilarity
       self.maximumGroups = min(Self.maximumAllowedGroups, max(1, maximumGroups))
       self.maximumCount = min(Self.maximumAllowedCount, max(2, maximumCount))
     }
@@ -73,7 +83,9 @@ public struct DanmakuBatchAggregator: Sendable {
       let enabled = defaults.object(forKey: enabledKey) == nil ? true : defaults.bool(forKey: enabledKey)
       let window = defaults.object(forKey: windowKey) == nil ? defaultWindow
         : defaults.double(forKey: windowKey)
-      return Configuration(enabled: enabled, window: window,
+      let similarity = defaults.object(forKey: similarityKey) == nil ? defaultSimilarity
+        : defaults.double(forKey: similarityKey)
+      return Configuration(enabled: enabled, window: window, similarity: similarity,
         maximumGroups: defaults.object(forKey: maximumGroupsKey) == nil ? defaultMaximumGroups
           : defaults.integer(forKey: maximumGroupsKey),
         maximumCount: defaults.object(forKey: maximumCountKey) == nil ? defaultMaximumCount
@@ -125,8 +137,8 @@ public struct DanmakuBatchAggregator: Sendable {
       appendDirect(comment, at: mediaTime)
       return true
     }
-    let key = Key(text: comment.text, color: comment.color, mode: comment.mode)
-    if var group = groups[key] {
+    if let key = Self.matchingKey(for: comment, groups: groups, order: order,
+      threshold: configuration.similarity), var group = groups[key] {
       guard group.count < configuration.maximumCount else {
         // The ingest that reached the cap already sealed this group.
         appendDirect(comment, at: mediaTime)
@@ -135,15 +147,14 @@ public struct DanmakuBatchAggregator: Sendable {
       group.count += 1
       groups[key] = group
       if group.count == configuration.maximumCount { seal(key) }
-    } else if order.count < configuration.maximumGroups {
-      let sequence = advanceSequence()
-      groups[key] = Group(key: key, comment: comment, startedAt: mediaTime, sequence: sequence, count: 1)
-      order.append(key)
     } else {
-      // A busy room can fill every slot with distinct text. Sealing the oldest group keeps the
-      // dictionary bounded and, crucially, lets this new key join a group: passing it through here
-      // would make every later duplicate leak as its own line for as long as the slots stay full.
-      if let oldest = order.first { seal(oldest) }
+      let key = Key(text: comment.text, color: comment.color, mode: comment.mode)
+      if order.count >= configuration.maximumGroups {
+        // A busy room can fill every slot with distinct text. Sealing the oldest group keeps the
+        // dictionary bounded and, crucially, lets later matches join a group: passing a comment
+        // through here would make every later duplicate leak as its own line while slots are full.
+        if let oldest = order.first { seal(oldest) }
+      }
       let sequence = advanceSequence()
       groups[key] = Group(key: key, comment: comment, startedAt: mediaTime, sequence: sequence, count: 1)
       order.append(key)
@@ -213,8 +224,8 @@ public struct DanmakuBatchAggregator: Sendable {
         result.append(comment)
         continue
       }
-      let key = Key(text: comment.text, color: comment.color, mode: comment.mode)
-      if var group = groups[key] {
+      if let key = Self.matchingKey(for: comment, groups: groups, order: order,
+        threshold: configuration.similarity), var group = groups[key] {
         if group.count < configuration.maximumCount {
           group.count += 1
           groups[key] = group
@@ -224,6 +235,7 @@ public struct DanmakuBatchAggregator: Sendable {
           result.append(comment)
         }
       } else {
+        let key = Key(text: comment.text, color: comment.color, mode: comment.mode)
         if order.count >= configuration.maximumGroups, let oldest = order.first { seal(oldest) }
         sequence &+= 1
         groups[key] = Group(key: key, comment: comment, startedAt: comment.time,
@@ -275,6 +287,68 @@ public struct DanmakuBatchAggregator: Sendable {
   private mutating func advanceSequence() -> UInt64 {
     nextSequence &+= 1
     return nextSequence
+  }
+
+  /// Finds the group a comment belongs to: the exact key first, otherwise the most similar active
+  /// group with the same colour and mode whose text similarity reaches `threshold`.
+  private static func matchingKey(
+    for comment: DanmakuComment, groups: [Key: Group], order: [Key], threshold: Double
+  ) -> Key? {
+    let exact = Key(text: comment.text, color: comment.color, mode: comment.mode)
+    if groups[exact] != nil { return exact }
+    guard threshold < 1 else { return nil }
+    var best: (key: Key, score: Double)?
+    for key in order {
+      guard key.color == comment.color, key.mode == comment.mode,
+        let group = groups[key],
+        let score = textSimilarity(comment.text, group.comment.text, minimum: threshold)
+      else { continue }
+      if best == nil || score > best!.score { best = (key, score) }
+    }
+    return best?.key
+  }
+
+  /// Normalised Levenshtein similarity in `0...1` (`1 - distance / longerLength`), or nil when it
+  /// is below `minimum`. Length difference and the row band cut most comparisons off early.
+  static func textSimilarity(_ lhs: String, _ rhs: String, minimum: Double) -> Double? {
+    if lhs == rhs { return 1 }
+    let a = Array(lhs), b = Array(rhs)
+    let longer = max(a.count, b.count)
+    guard longer > 0 else { return nil }
+    // 1e-9 keeps thresholds such as 0.8 exact against binary rounding (0.2 * 5 = 0.999…).
+    let allowed = Int(((1 - minimum) * Double(longer) + 1e-9).rounded(.down))
+    guard abs(a.count - b.count) <= allowed else { return nil }
+    guard let distance = editDistance(a, b, limit: allowed) else { return nil }
+    let score = 1 - Double(distance) / Double(longer)
+    return score >= minimum ? score : nil
+  }
+
+  /// Levenshtein distance bounded to `limit`; nil as soon as no edit path can stay within it.
+  private static func editDistance(_ a: [Character], _ b: [Character], limit: Int) -> Int? {
+    let n = a.count, m = b.count
+    if n == 0 { return m <= limit ? m : nil }
+    if m == 0 { return n <= limit ? n : nil }
+    guard abs(n - m) <= limit else { return nil }
+    var previous = Array(0...m)
+    var current = previous
+    for i in 1...n {
+      current[0] = i
+      var rowMin = current[0]
+      let lower = max(1, i - limit), upper = min(m, i + limit)
+      if lower > 1 { for j in 1..<lower { current[j] = limit + 1 } }
+      if lower <= upper {
+        for j in lower...upper {
+          let cost = a[i - 1] == b[j - 1] ? 0 : 1
+          let value = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+          current[j] = value
+          rowMin = min(rowMin, value)
+        }
+      }
+      if upper < m { for j in (upper + 1)...m { current[j] = limit + 1 } }
+      if rowMin > limit { return nil }
+      swap(&previous, &current)
+    }
+    return previous[m] <= limit ? previous[m] : nil
   }
 
   private static func isPlainScrollingText(_ message: LiveDanmaku) -> Bool {
