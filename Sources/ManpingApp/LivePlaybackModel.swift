@@ -310,6 +310,10 @@ import ManpingCore
   // MARK: Loading
 
   private func load(quality: Int, refreshRoom: Bool) {
+    // 低流量模式 caps the requested tier at every load path without rewriting the stored
+    // choice; switching the mode off restores the last tier the user picked.
+    let requested = LowDataPolicy.liveQualityCeiling(
+      MacSettings.load(from: PerformanceEnvironment.defaults)).map { min(quality, $0) } ?? quality
     generation += 1
     let current = generation
     loadTask?.cancel()
@@ -365,11 +369,11 @@ import ManpingCore
           }
         }
         let playback = try await self.service.livePlayback(
-          roomID: self.room?.roomID ?? self.roomID, quality: quality)
+          roomID: self.room?.roomID ?? self.roomID, quality: requested)
         guard current == self.generation else { return }
         self.playback = playback
         let candidates = LiveStreamSelector.ranked(
-          playback, preferHEVC: self.preferHEVC, requested: quality,
+          playback, preferHEVC: self.preferHEVC, requested: requested,
           avoidPeerAssisted: self.avoidPeerAssisted)
         guard playback.status == .live else {
           self.markEnded()
@@ -594,6 +598,10 @@ import ManpingCore
   /// failures, fallback hosts and reconnects. Old generations may only clear their own state.
   private func startChat() {
     guard !usesFixtures, active else { return }
+    // 低流量模式不建立 chat WebSocket：弹幕、礼物与心跳走同一条连接，断开即可省下全部流量。
+    guard !LowDataPolicy.skipLiveChat(
+      MacSettings.load(from: PerformanceEnvironment.defaults)
+    ) else { return }
     if chatIdentityTask == nil {
       chatIdentityTask = Task { [weak self, service] in
         let events = await service.identityEvents()
@@ -704,6 +712,25 @@ import ManpingCore
           return
         }
       }
+    }
+  }
+
+  /// 运行中切换低流量开关：开启即断开现有 chat 连接，关闭则重连。
+  /// 首次进入直播间由 `start()` → `startChat()` 内部的检查覆盖，这里只处理已打开的房间。
+  func applyLowDataMode(_ settings: MacSettings) {
+    guard !usesFixtures, active else { return }
+    if LowDataPolicy.skipLiveChat(settings) {
+      guard chatTask != nil || chatIdentityTask != nil else { return }
+      chatGeneration &+= 1
+      chatTask?.cancel()
+      chatTask = nil
+      chatIdentityTask?.cancel()
+      chatIdentityTask = nil
+      chatClient.disconnect()
+      chat.setConnected(false)
+    } else if chatTask == nil {
+      // startChat() 内部会等房间异步加载完成，无需在此判断 room。
+      startChat()
     }
   }
 

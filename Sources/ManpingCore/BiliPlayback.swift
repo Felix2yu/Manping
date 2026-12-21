@@ -194,6 +194,10 @@ public enum PlaybackCodec: String, CaseIterable, Sendable {
     case .av1: return stream.codecID == 13 || codec.hasPrefix("av01")
     }
   }
+  /// The standard codec family a stream belongs to, if any.
+  public static func matching(_ stream: MediaStream) -> PlaybackCodec? {
+    allCases.first { $0.matches(stream) }
+  }
 }
 
 public enum PlaybackAudioPreference: String, CaseIterable, Sendable {
@@ -213,19 +217,32 @@ public struct PlaybackPreferences: Sendable, Equatable {
   public var codec: PlaybackCodec
   public var quality: Int?
   public var lastQuality: Int?
+  /// An upper bound from 低流量模式. It never changes `quality` or `lastQuality`, so switching
+  /// the mode off restores the user's saved choice.
+  public var qualityCeiling: Int?
+  /// Codec preference order from 低流量模式; nil keeps `codec`. Each entry is only used when the
+  /// device can decode it in hardware (already enforced by the `supported` filter).
+  public var codecOrder: [PlaybackCodec]?
   public var avoidP2P: Bool
   public var audio: PlaybackAudioPreference
+  /// Downgrade of 「首选音质」 from 低流量模式; nil keeps `audio`. An explicit `audioStreamID`
+  /// still wins, so a track the user picked by hand is never overridden.
+  public var audioCeiling: PlaybackAudioPreference?
   public var audioStreamID: String?
   public init(
     codec: PlaybackCodec = .h264, quality: Int? = nil,
-    lastQuality: Int? = nil, avoidP2P: Bool = false,
-    audio: PlaybackAudioPreference = .auto, audioStreamID: String? = nil
+    lastQuality: Int? = nil, qualityCeiling: Int? = nil, codecOrder: [PlaybackCodec]? = nil,
+    avoidP2P: Bool = false, audio: PlaybackAudioPreference = .auto,
+    audioCeiling: PlaybackAudioPreference? = nil, audioStreamID: String? = nil
   ) {
     self.codec = codec
     self.quality = quality
     self.lastQuality = lastQuality
+    self.qualityCeiling = qualityCeiling
+    self.codecOrder = codecOrder
     self.avoidP2P = avoidP2P
     self.audio = audio
+    self.audioCeiling = audioCeiling
     self.audioStreamID = audioStreamID
   }
 }
@@ -235,20 +252,29 @@ public struct PlaybackSelection: Sendable {
   public let audio: MediaStream
   public let videoURL: URL
   public let audioURL: URL
+  /// The chosen video codec cannot be decoded in hardware on this device, so playback will use
+  /// software decoding. The UI uses this to warn the user rather than silently swapping codecs.
+  public let needsSoftwareDecode: Bool
 }
 
 public enum PlaybackSelector {
   public static let defaultQualityCeiling = 116
   public static func select(
     _ manifest: PlaybackManifest, preferences: PlaybackPreferences = .init(),
-    supportsHardware: (PlaybackCodec) -> Bool = { $0 == .h264 }
+    supportsHardware: (PlaybackCodec) -> Bool = { _ in true }
   ) throws -> PlaybackSelection {
-    // H.264 remains the compatibility baseline. Higher codecs require the caller's hardware verdict.
-    let supported = manifest.video.filter { stream in
-      PlaybackCodec.h264.matches(stream)
-        || PlaybackCodec.allCases.contains {
-          $0 != .h264 && $0.matches(stream) && supportsHardware($0)
-        }
+    // 低流量模式是自动策略，仍只在硬解可用的流里逐级回退，避免软解耗电。默认模式尊重用户的
+    // 主动选择：即使要软解也不静默剔除，改由 UI 提示（needsSoftwareDecode）。
+    let supported: [MediaStream]
+    if preferences.codecOrder != nil {
+      supported = manifest.video.filter { stream in
+        PlaybackCodec.h264.matches(stream)
+          || PlaybackCodec.allCases.contains {
+            $0 != .h264 && $0.matches(stream) && supportsHardware($0)
+          }
+      }
+    } else {
+      supported = manifest.video
     }
     let eligible = supported.filter { stream in
       !preferences.avoidP2P || ([stream.url] + stream.backupURLs).contains(where: { !isP2P($0) })
@@ -264,13 +290,14 @@ public enum PlaybackSelector {
       $0.quality < $1.quality || ($0.quality == $1.quality && $0.bandwidth < $1.bandwidth)
     }
     let preferredKinds: [PlaybackAudioKind]
-    switch preferences.audio {
+    switch preferences.audioCeiling ?? preferences.audio {
     case .auto: preferredKinds = [.dolby, .hires, .flac, .aac]
     case .hires: preferredKinds = [.hires, .flac]
     case .flac: preferredKinds = [.flac, .hires]
     case .dolby: preferredKinds = [.dolby]
     case .aac: preferredKinds = [.aac]
     }
+    // An explicit track (picked by hand) still wins over the data-saving downgrade.
     let preferredAudio = preferences.audioStreamID.flatMap { id in eligibleAudio.first { $0.id == id } }
       ?? preferredKinds.lazy.compactMap { kind in
         eligibleAudio.filter({ $0.audioKind == kind }).max {
@@ -284,14 +311,23 @@ public enum PlaybackSelector {
     // With no preference yet, start at 1080P 60 (116) rather than 8K / Dolby Vision: the
     // highest tiers start slowly and stall on ordinary networks. A request below every
     // available tier falls back to the lowest tier, not the highest.
-    let requested = preferences.quality ?? preferences.lastQuality ?? PlaybackSelector.defaultQualityCeiling
+    var requested = preferences.quality ?? preferences.lastQuality ?? PlaybackSelector.defaultQualityCeiling
+    if let ceiling = preferences.qualityCeiling { requested = min(requested, ceiling) }
     let quality = qualities.first(where: { $0 <= requested }) ?? qualities[qualities.count - 1]
     let candidates = eligible.filter { $0.quality == quality }.sorted {
       $0.bandwidth > $1.bandwidth
     }
+    // Low-data mode supplies AV1 → HEVC → H.264; the default keeps the user's 首选编码 but falls
+    // back through HEVC before H.264, so a missing AV1 tier no longer jumps straight to AVC.
+    // Codecs the device cannot decode in hardware remain selectable; `needsSoftwareDecode` tells
+    // the UI to warn instead of silently replacing the viewer's choice.
+    let codecSequence = preferences.codecOrder ?? [preferences.codec, .hevc, .h264]
     let video =
-      candidates.first(where: { preferences.codec.matches($0) })
-      ?? candidates.first(where: { PlaybackCodec.h264.matches($0) }) ?? candidates[0]
+      codecSequence.lazy.compactMap { codec in candidates.first(where: { codec.matches($0) }) }.first
+      ?? candidates[0]
+    let videoCodec = PlaybackCodec.allCases.first { $0.matches(video) }
+    let needsSoftwareDecode =
+      videoCodec.map { $0 != .h264 && !supportsHardware($0) } ?? false
     func selectedURL(_ stream: MediaStream) throws -> URL {
       guard preferences.avoidP2P else { return stream.url }
       guard let url = ([stream.url] + stream.backupURLs).first(where: { !isP2P($0) }) else {
@@ -301,7 +337,8 @@ public enum PlaybackSelector {
     }
     return PlaybackSelection(
       video: video, audio: audio,
-      videoURL: try selectedURL(video), audioURL: try selectedURL(audio))
+      videoURL: try selectedURL(video), audioURL: try selectedURL(audio),
+      needsSoftwareDecode: needsSoftwareDecode)
   }
   public static func isP2P(_ url: URL) -> Bool {
     let host = url.host?.lowercased() ?? ""

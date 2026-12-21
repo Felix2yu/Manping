@@ -26,6 +26,8 @@ import VideoToolbox
   var onPlaybackEnd: (() -> Void)?
   var onEpisodeChange: (() -> Void)?
   var onMediaReady: (() -> Void)?
+  /// 剧集切换编码时把所选流回传给 AppModel 写入设置，和单视频路径一样能记住编码。
+  var onCodecPicked: ((MediaStream) -> Void)?
   /// 设置 › 自动跳过片头片尾, read on every check so a change applies while the episode plays.
   var automaticSkip: () -> Bool = { false }
   var skipNextPrompt: () -> Bool = { false }
@@ -253,8 +255,15 @@ import VideoToolbox
     Task { [weak self] in
       guard let self, (try? await check(revision, expected: expected)) != nil else { return }
       selectedStream = stream
-      if persist { preferences.lastQuality = stream.quality }
+      if persist {
+        preferences.lastQuality = stream.quality
+        // 编码与单视频路径一样落到设置项，否则下次打开剧集会退回默认 h264。
+        onCodecPicked?(stream)
+      }
       guard !usesFixtures else { return }
+      if persist {
+        FeedbackCenter.warnSoftwareDecodeIfNeeded(stream, supportsHardware: Self.supportsHardware)
+      }
       if let cdn {
         let time = player.time, paused = player.paused
         let result = await cdn.prepare(video: stream, audio: audio, avoidP2P: preferences.avoidP2P,

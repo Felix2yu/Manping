@@ -77,7 +77,7 @@ actor ImageCache {
   private var pending: [String: Task<DecodedImage, Error>] = [:]
   private var clearing = false
   private var generation: UInt64 = 0
-  /// Keyed by the secured URL string so the synchronous lookup needs no hashing.
+  /// Keyed by the final request URL string so the synchronous lookup needs no hashing.
   private nonisolated let memory = DecodedImageMemory(limit: 64 * 1024 * 1024)
   private let diskLimit = 200 * 1024 * 1024
   private let directory = AppIdentity.cachesDirectory
@@ -93,10 +93,28 @@ actor ImageCache {
     return components.url ?? url
   }
 
+  /// 低流量模式 is committed on the main actor and read synchronously by cover views, so the flag
+  /// is lock-protected rather than actor-isolated (the same approach as the decoded-memory tier).
+  private final class LowDataFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var enabled = false
+    func set(_ value: Bool) { lock.withLock { enabled = value } }
+    func get() -> Bool { lock.withLock { enabled } }
+  }
+  private nonisolated static let lowDataFlag = LowDataFlag()
+  nonisolated static func setLowDataMode(_ enabled: Bool) { lowDataFlag.set(enabled) }
+  /// The URL a cover is actually fetched with. The synchronous lookup and the download share
+  /// this key, so toggling the mode naturally uses a separate cache entry for each rendition.
+  nonisolated static func requestURL(for url: URL) -> URL {
+    let secured = Self.secured(url)
+    guard lowDataFlag.get(), let small = LowDataPolicy.smallImageURL(for: secured) else { return secured }
+    return small
+  }
+
   func imageForReader(for url: URL) async throws -> CGImage { try await image(for: url).image }
   /// An already decoded image, without waiting; nil when it must be loaded or decoded.
   nonisolated func cachedImage(for url: URL) -> CGImage? {
-    memory.image(for: Self.secured(url).absoluteString)?.image
+    memory.image(for: Self.requestURL(for: url).absoluteString)?.image
   }
   func clear() async throws {
     guard !clearing else { return }
@@ -116,7 +134,7 @@ actor ImageCache {
   fileprivate func image(for original: URL) async throws -> DecodedImage {
     guard !clearing else { throw CancellationError() }
     let revision = generation
-    let url = Self.secured(original)
+    let url = Self.requestURL(for: original)
     let memoryKey = url.absoluteString
     if let image = memory.image(for: memoryKey) { return image }
     let key = SHA256.hash(data: Data(memoryKey.utf8)).map { String(format: "%02x", $0) }

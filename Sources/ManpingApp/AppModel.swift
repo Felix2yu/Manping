@@ -343,10 +343,13 @@ import WebKit
       ?? .h264,
     quality: PerformanceEnvironment.defaults.object(forKey: "preferredVideoQuality") as? Int,
     lastQuality: PerformanceEnvironment.defaults.object(forKey: "lastVideoQuality") as? Int,
+    qualityCeiling: LowDataPolicy.qualityCeiling(MacSettings.load(from: PerformanceEnvironment.defaults)),
+    codecOrder: LowDataPolicy.codecOrder(MacSettings.load(from: PerformanceEnvironment.defaults)),
     avoidP2P: PerformanceEnvironment.defaults.bool(forKey: "playWithoutP2P"),
     audio: PlaybackAudioPreference(
       rawValue: PerformanceEnvironment.defaults.string(forKey: "Manping.audioQuality") ?? "")
       ?? .auto,
+    audioCeiling: LowDataPolicy.audioCeiling(MacSettings.load(from: PerformanceEnvironment.defaults)),
     audioStreamID: PerformanceEnvironment.defaults.string(forKey: "Manping.selectedAudioStreamID"))
   {
     // Codec, quality and P2P mirror settings that `M7SettingsModel` stores; only the last
@@ -605,6 +608,7 @@ import WebKit
   @Published private(set) var appSettings: MacSettings = {
     let settings = MacSettings.load(from: PerformanceEnvironment.defaults)
     ThemePalette.shared.apply(hex: settings.text(.accentColor))
+    ImageCache.setLowDataMode(settings.bool(.lowDataMode))
     return settings
   }()
   private let scrollAcceleration = M7ScrollAcceleration()
@@ -879,11 +883,17 @@ import WebKit
     playbackPreferences.codec = PlaybackCodec(rawValue: settings.text(.codec)) ?? .h264
     playbackPreferences.quality =
       settings.number(.quality) > 0 ? Int(settings.number(.quality)) : nil
+    playbackPreferences.qualityCeiling = LowDataPolicy.qualityCeiling(settings)
+    playbackPreferences.codecOrder = LowDataPolicy.codecOrder(settings)
+    // Cover views read this synchronously, so it cannot wait for the actor.
+    ImageCache.setLowDataMode(settings.bool(.lowDataMode))
     playbackPreferences.avoidP2P = settings.bool(.avoidP2P)
     let audioPreference = PlaybackAudioPreference(rawValue: settings.text(.audioQuality)) ?? .auto
     if playbackPreferences.audio != audioPreference { playbackPreferences.audioStreamID = nil }
     playbackPreferences.audio = audioPreference
+    playbackPreferences.audioCeiling = LowDataPolicy.audioCeiling(settings)
     pgcPlayback?.updatePreferences(playbackPreferences)
+    livePlayback?.applyLowDataMode(settings)
     scrollAcceleration.setEnabled(settings.bool(.scrollAcceleration))
     configureNotifications()
     for target in [player, pgcPlayback?.player].compactMap({ $0 }) {
@@ -1666,6 +1676,7 @@ import WebKit
       service: service, player: player,
       preferences: playbackPreferences, usesFixtures: usesUIFixtures, cdn: cdn)
     pgcPlayback = playback
+    playback.onCodecPicked = { [weak self] stream in self?.persistCodec(for: stream) }
     playback.onPlaybackEnd = { [weak self] in self?.requestNextPlayback() }
     playback.onEpisodeChange = { [weak self] in
       self?.noteNavigation()
@@ -2916,6 +2927,16 @@ import WebKit
     guard let window = player.surface?.window ?? NSApp.mainWindow else { return }
     window.toggleFullScreen(nil)
   }
+  /// 把播放流所用编码写回设置项，使下次打开视频/剧集仍能选中同一种编码。
+  /// 单视频与剧集两条切换路径都走这里，避免只改内存而不落盘。
+  func persistCodec(for stream: MediaStream) {
+    let codec: PlaybackCodec =
+      stream.codec.hasPrefix("av01")
+      ? .av1 : (stream.codec.hasPrefix("hev") || stream.codec.hasPrefix("hvc") ? .hevc : .h264)
+    // The codec is a catalog setting: change it through the settings model, so the settings
+    // window, `appSettings` and the stored value agree (and a later edit cannot revert it).
+    settingsModel.set(.codec, .text(codec.rawValue))
+  }
   /// `persist: false` is used by automatic downgrades so they do not overwrite the user's choice.
   func changeQuality(_ stream: MediaStream, persist: Bool = true, recovering: Bool = false) {
     guard let manifest, manifest.video.contains(where: { $0.id == stream.id }),
@@ -2927,12 +2948,7 @@ import WebKit
     selectedAudio = audio
     if persist {
       playbackPreferences.lastQuality = stream.quality
-      let codec: PlaybackCodec =
-        stream.codec.hasPrefix("av01")
-        ? .av1 : (stream.codec.hasPrefix("hev") || stream.codec.hasPrefix("hvc") ? .hevc : .h264)
-      // The codec is a catalog setting: change it through the settings model, so the settings
-      // window, `appSettings` and the stored value agree (and a later edit cannot revert it).
-      settingsModel.set(.codec, .text(codec.rawValue))
+      persistCodec(for: stream)
     }
     if usesUIFixtures {
       #if DEBUG
@@ -2940,6 +2956,9 @@ import WebKit
       #else
         return
       #endif
+    }
+    if persist {
+      FeedbackCenter.warnSoftwareDecodeIfNeeded(stream, supportsHardware: Self.supportsHardware)
     }
     let target = player
     let generation = clipGeneration

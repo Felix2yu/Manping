@@ -1,4 +1,5 @@
 import SwiftUI
+import ManpingCore
 
 /// 全局保存反馈：成功给一条自动消失的轻提示，失败停留更久并可手动关闭。
 /// 设置窗口与主窗口各自挂一份 `FeedbackToastHost`，因为两者是不同的 NSWindow。
@@ -16,20 +17,33 @@ import SwiftUI
 
   private init() {}
 
-  func success(_ message: String) { show(message, failure: false) }
-  func failure(_ message: String) { show(message, failure: true) }
+  func success(_ message: String) { show(message, failure: false, seconds: 2.2) }
+  func failure(_ message: String) { show(message, failure: true, seconds: 6) }
+  /// A brief caution: warning icon, but shorter than a hard failure.
+  func warn(_ message: String) { show(message, failure: true, seconds: 3.5) }
+
+  /// Warns once when a viewer explicitly picked a codec the device must software-decode.
+  static func warnSoftwareDecodeIfNeeded(
+    _ stream: MediaStream, supportsHardware: (PlaybackCodec) -> Bool
+  ) {
+    guard let codec = PlaybackCodec.matching(stream), codec != .h264,
+      !supportsHardware(codec)
+    else { return }
+    let name = codec == .av1 ? "AV1" : "HEVC"
+    shared.warn("\(name) 需软件解码，可能增加耗电与发热")
+  }
 
   func dismiss() {
     dismissTask?.cancel()
     toast = nil
   }
 
-  private func show(_ message: String, failure: Bool) {
+  private func show(_ message: String, failure: Bool, seconds: Double) {
     let item = Toast(message: message, isFailure: failure)
     toast = item
     dismissTask?.cancel()
     dismissTask = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(failure ? 6 : 2.2))
+      try? await Task.sleep(for: .seconds(seconds))
       guard !Task.isCancelled else { return }
       if self?.toast?.id == item.id { self?.toast = nil }
     }

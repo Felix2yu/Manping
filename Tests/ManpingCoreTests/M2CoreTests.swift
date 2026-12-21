@@ -1228,8 +1228,18 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     let baseline = try PlaybackSelector.select(manifest)
     XCTAssertEqual(baseline.video.codec, "avc1")
     XCTAssertEqual(baseline.audio.quality, 30280)
-    let fallback = try PlaybackSelector.select(manifest, preferences: .init(codec: .av1))
-    XCTAssertEqual(fallback.video.codec, "avc1")
+    // 用户显式选 AV1：即使设备不能硬解也不再静默换成 H.264，而是真的用 AV1（UI 会提示软解）。
+    let fallback = try PlaybackSelector.select(
+      manifest, preferences: .init(codec: .av1), supportsHardware: { $0 == .h264 })
+    XCTAssertEqual(fallback.video.codec, "av01")
+    XCTAssertTrue(fallback.needsSoftwareDecode)
+    // 默认模式缺 AV1 时先回退 HEVC 而不是直接跳到 H.264。
+    let noAV1 = PlaybackManifest(video: manifest.video.filter { !PlaybackCodec.av1.matches($0) },
+      audio: manifest.audio, duration: manifest.duration)
+    let hevcFallback = try PlaybackSelector.select(noAV1, preferences: .init(codec: .av1),
+      supportsHardware: { $0 == .h264 })
+    XCTAssertEqual(hevcFallback.video.codec, "hev1")
+    XCTAssertTrue(hevcFallback.needsSoftwareDecode)
     let hardware = try PlaybackSelector.select(
       manifest, preferences: .init(codec: .hevc, avoidP2P: true), supportsHardware: { _ in true })
     XCTAssertEqual(hardware.video.codec, "hev1")
