@@ -47,4 +47,21 @@ final class M7MpvRuntimeTests: XCTestCase {
     XCTAssertEqual(properties["demuxer-cache-dir"], "/tmp/mpv-cache-fixture")
     XCTAssertEqual(properties["audio-exclusive"], "yes")
   }
+  func testVolumeNormalizationSelectsFilterChainAndFallsBackToLiveCompression() {
+    var settings = MacSettings()
+    func properties(live: Bool = false) -> [String: String] {
+      Dictionary(uniqueKeysWithValues: MpvRuntimePlan.properties(settings, live: live))
+    }
+    let capabilities: Set<MacSettingKey> = [.volumeNormalization]
+    XCTAssertEqual(properties()["af"], "")
+    XCTAssertNil(MpvRuntimePlan.audioFilter(settings))
+    XCTAssertTrue(settings.set(.volumeNormalization, .text("loudness"), capabilities: capabilities))
+    XCTAssertEqual(properties()["af"], "loudnorm=I=-16:TP=-1.5:LRA=11")
+    XCTAssertEqual(properties(live: true)["af"], "dynaudnorm=f=250:g=15")
+    XCTAssertTrue(settings.set(.volumeNormalization, .text("dynamic"), capabilities: capabilities))
+    XCTAssertEqual(properties()["af"], "dynaudnorm=f=250:g=15")
+    XCTAssertEqual(properties(live: true)["af"], "dynaudnorm=f=250:g=15")
+    XCTAssertFalse(settings.set(.volumeNormalization, .text("aggressive"), capabilities: capabilities))
+    XCTAssertEqual(settings.text(.volumeNormalization), "dynamic")
+  }
 }

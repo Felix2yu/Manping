@@ -92,6 +92,7 @@ public enum MacSettingKey: String, CaseIterable, Sendable {
   case autoLoadHistory = "autoLoadHistory"
   case customMpv = "Manping.customMpv", customLibMpv = "Manping.customLibMpv"
   case audioExclusive = "Manping.audioExclusive", audioChannels = "Manping.audioChannels", mpvProfile = "Manping.mpvProfile"
+  case volumeNormalization = "Manping.volumeNormalization"
   case preciseSeek = "Manping.preciseSeek", cacheMB = "Manping.cacheMB", backCacheMB = "Manping.backCacheMB"
   case cacheSeconds = "Manping.cacheSeconds", diskCache = "Manping.diskCache", diskCacheDirectory = "Manping.diskCacheDirectory"
   case maxVolume = "Manping.maxVolume", screenshotDirectory = "Manping.screenshotDirectory", screenshotAction = "Manping.screenshotAction"
@@ -238,6 +239,7 @@ public enum MacSettingsCatalog {
     .init(.quality, .playback, "画质与音质", "首选画质", "视频没有这一档时选用最接近的画质。", .choice([MacSettingChoice(.number(0), "自动（沿用上次）"), MacSettingChoice(.number(127), "最高画质"), MacSettingChoice(.number(120), "4K 优先"), MacSettingChoice(.number(80), "1080P 优先"), MacSettingChoice(.number(64), "720P")]), .number(0)),
     .init(.codec, .playback, "画质与音质", "首选编码", "视频提供这种编码时优先使用它。", options([("h264", "H.264"), ("hevc", "HEVC"), ("av1", "AV1")]), .text("h264")),
     .init(.audioQuality, .playback, "画质与音质", "首选音质", "只选择当前视频实际提供的音轨；播放时也可以单独切换。", options([("auto", "自动"), ("hires", "Hi-Res 优先"), ("flac", "FLAC 优先"), ("dolby", "杜比优先"), ("aac", "AAC")]), .text("auto")),
+    .init(.volumeNormalization, .playback, "画质与音质", "音量均衡", "把不同视频的响度调到接近的水平，避免一集很轻、下一集很响。「动态压缩」还会抬高很小的声音，适合对白轻、环境音大的视频；直播固定使用动态压缩。", options([("off", "关闭"), ("loudness", "统一响度"), ("dynamic", "动态压缩")]), .text("off")),
     .init(.videoSmoothMotion, .playback, "画面与全屏", "画面平滑", "适合外接 60 Hz 屏幕播放 24 / 25 帧视频；按屏幕节奏重采样音频并混合相邻帧，可能略软，直播或音画不同步时请关闭。", .toggle, .bool(false)),
     .init(.fullscreenSurround, .playback, "画面与全屏", "全屏时画面四周", "只影响全屏，窗口内仍显示氛围色。", options([("black", "纯黑"), ("ambient", "氛围色")]), .text("black")),
     .init(.temporarySpeed, .playback, "进度与倍速", "长按倍速", "在画面上按住时临时加速，松开后恢复原速。", .number(1.1...4, step: 0.1), .number(3)),

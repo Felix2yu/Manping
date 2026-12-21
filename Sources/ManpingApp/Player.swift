@@ -110,6 +110,7 @@ enum MpvParkingBudget {
         _ = bili_mpv_set(reference.pointer, "pause", "no")
         _ = bili_mpv_set(reference.pointer, "speed", "1")
         _ = bili_mpv_set(reference.pointer, "glsl-shaders", "")
+        _ = bili_mpv_set(reference.pointer, "af", "")
         _ = bili_mpv_set(reference.pointer, "sid", "auto")
       }
       let id = UUID()
@@ -931,8 +932,9 @@ enum MpvParkingBudget {
     }
   }
   private func applyRuntime(previous: MacSettings?) {
-    let old = previous.map { Dictionary(uniqueKeysWithValues: MpvRuntimePlan.properties($0)) }
-    for (name, value) in MpvRuntimePlan.properties(runtimeSettings) where old?[name] != value {
+    let live = !tracksDuration
+    let old = previous.map { Dictionary(uniqueKeysWithValues: MpvRuntimePlan.properties($0, live: live)) }
+    for (name, value) in MpvRuntimePlan.properties(runtimeSettings, live: live) where old?[name] != value {
       set(name, value)
     }
     // Profiles override different option sets; a fresh engine prevents a

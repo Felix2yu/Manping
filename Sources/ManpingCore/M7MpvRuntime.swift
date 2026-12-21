@@ -2,9 +2,24 @@ import Foundation
 
 /// Public mpv properties shared by embedded libmpv and JSON IPC.
 public enum MpvRuntimePlan {
-  public static func properties(_ settings: MacSettings) -> [(String, String)] {
+  /// EBU R128 target for on-demand videos: streaming loudness with true-peak headroom.
+  static let loudnessFilter = "loudnorm=I=-16:TP=-1.5:LRA=11"
+  /// Live streams use the sample-by-sample compressor: no measurement window and no ramp-up.
+  static let dynamicFilter = "dynaudnorm=f=250:g=15"
+
+  /// The `af` chain behind 音量均衡, or nil when it is off.
+  public static func audioFilter(_ settings: MacSettings, live: Bool = false) -> String? {
+    switch settings.text(.volumeNormalization) {
+    case "loudness": return live ? dynamicFilter : loudnessFilter
+    case "dynamic": return dynamicFilter
+    default: return nil
+    }
+  }
+
+  public static func properties(_ settings: MacSettings, live: Bool = false) -> [(String, String)] {
     var result = [
       ("audio-exclusive", settings.bool(.audioExclusive) ? "yes" : "no"),
+      ("af", audioFilter(settings, live: live) ?? ""),
       ("video-sync", settings.bool(.videoSmoothMotion) ? "display-resample" : "audio"),
       ("interpolation", settings.bool(.videoSmoothMotion) ? "yes" : "no"),
       ("tscale", "oversample"),
