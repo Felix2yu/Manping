@@ -276,7 +276,7 @@ public enum MacSettingsCatalog {
     .init(.liveAllowPaidGifts, .live, "送礼", "允许送付费礼物", "默认关闭。打开后可以用电池送礼，每次都要在确认框里核对金额；礼物送出后不能退回。", .toggle, .bool(false)),
     .init(.livePaidConfirmThreshold, .live, "送礼", "单次超过以下金额时需要额外勾选确认", "", .number(0...1_000_000_000, step: 100), .number(10000)),
     // 网络
-    .init(.lowDataMode, .network, "流量", "低流量模式", "封面按小图加载、视频最高 720P，并关闭多节点同时缓冲。", .toggle, .bool(false)),
+    .init(.lowDataMode, .network, "流量", "低流量模式", "连接开启低数据模式的 Wi‑Fi（如热点）时自动启用；也可打开此项手动强制启用。封面按小图加载、视频最高 720P，并关闭多节点同时缓冲。", .toggle, .bool(false)),
     .init(.cdnAuto, .network, "节点优选", "自动选择最快的节点", "播放前测速候选节点并选用最快的一个，结果按网络记住。", .toggle, .bool(true)),
     .init(.cdnRefresh, .network, "节点优选", "重新测速", "测速结果的有效期，切换网络时总会重新测速。", options([("frequent", "频繁（30 分钟）"), ("balanced", "平衡（90 分钟）"), ("economy", "较少（6 小时）")]), .text("balanced")),
     .init(.cdnStallRecovery, .network, "节点优选", "卡顿时换节点", "缓冲不足或画面卡住时，自动换到其他测速通过的节点。", .toggle, .bool(true)),

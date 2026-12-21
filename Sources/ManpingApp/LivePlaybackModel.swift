@@ -313,7 +313,8 @@ import ManpingCore
     // 低流量模式 caps the requested tier at every load path without rewriting the stored
     // choice; switching the mode off restores the last tier the user picked.
     let requested = LowDataPolicy.liveQualityCeiling(
-      MacSettings.load(from: PerformanceEnvironment.defaults)).map { min(quality, $0) } ?? quality
+      MacSettings.load(from: PerformanceEnvironment.defaults),
+      systemLowData: SystemNetworkState.shared.lowDataMode).map { min(quality, $0) } ?? quality
     generation += 1
     let current = generation
     loadTask?.cancel()
@@ -600,7 +601,8 @@ import ManpingCore
     guard !usesFixtures, active else { return }
     // 低流量模式不建立 chat WebSocket：弹幕、礼物与心跳走同一条连接，断开即可省下全部流量。
     guard !LowDataPolicy.skipLiveChat(
-      MacSettings.load(from: PerformanceEnvironment.defaults)
+      MacSettings.load(from: PerformanceEnvironment.defaults),
+      systemLowData: SystemNetworkState.shared.lowDataMode
     ) else { return }
     if chatIdentityTask == nil {
       chatIdentityTask = Task { [weak self, service] in
@@ -717,9 +719,9 @@ import ManpingCore
 
   /// 运行中切换低流量开关：开启即断开现有 chat 连接，关闭则重连。
   /// 首次进入直播间由 `start()` → `startChat()` 内部的检查覆盖，这里只处理已打开的房间。
-  func applyLowDataMode(_ settings: MacSettings) {
+  func applyLowDataMode(_ settings: MacSettings, systemLowData: Bool) {
     guard !usesFixtures, active else { return }
-    if LowDataPolicy.skipLiveChat(settings) {
+    if LowDataPolicy.skipLiveChat(settings, systemLowData: systemLowData) {
       guard chatTask != nil || chatIdentityTask != nil else { return }
       chatGeneration &+= 1
       chatTask?.cancel()

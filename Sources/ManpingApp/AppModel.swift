@@ -343,13 +343,16 @@ import WebKit
       ?? .h264,
     quality: PerformanceEnvironment.defaults.object(forKey: "preferredVideoQuality") as? Int,
     lastQuality: PerformanceEnvironment.defaults.object(forKey: "lastVideoQuality") as? Int,
-    qualityCeiling: LowDataPolicy.qualityCeiling(MacSettings.load(from: PerformanceEnvironment.defaults)),
-    codecOrder: LowDataPolicy.codecOrder(MacSettings.load(from: PerformanceEnvironment.defaults)),
+    qualityCeiling: LowDataPolicy.qualityCeiling(MacSettings.load(from: PerformanceEnvironment.defaults),
+      systemLowData: SystemNetworkState.shared.lowDataMode),
+    codecOrder: LowDataPolicy.codecOrder(MacSettings.load(from: PerformanceEnvironment.defaults),
+      systemLowData: SystemNetworkState.shared.lowDataMode),
     avoidP2P: PerformanceEnvironment.defaults.bool(forKey: "playWithoutP2P"),
     audio: PlaybackAudioPreference(
       rawValue: PerformanceEnvironment.defaults.string(forKey: "Manping.audioQuality") ?? "")
       ?? .auto,
-    audioCeiling: LowDataPolicy.audioCeiling(MacSettings.load(from: PerformanceEnvironment.defaults)),
+    audioCeiling: LowDataPolicy.audioCeiling(MacSettings.load(from: PerformanceEnvironment.defaults),
+      systemLowData: SystemNetworkState.shared.lowDataMode),
     audioStreamID: PerformanceEnvironment.defaults.string(forKey: "Manping.selectedAudioStreamID"))
   {
     // Codec, quality and P2P mirror settings that `M7SettingsModel` stores; only the last
@@ -608,7 +611,8 @@ import WebKit
   @Published private(set) var appSettings: MacSettings = {
     let settings = MacSettings.load(from: PerformanceEnvironment.defaults)
     ThemePalette.shared.apply(hex: settings.text(.accentColor))
-    ImageCache.setLowDataMode(settings.bool(.lowDataMode))
+    ImageCache.setLowDataMode(
+      LowDataPolicy.enabled(settings, systemLowData: SystemNetworkState.shared.lowDataMode))
     return settings
   }()
   private let scrollAcceleration = M7ScrollAcceleration()
@@ -621,6 +625,7 @@ import WebKit
     return activity
   }()
   private var liveMediaSubscription: AnyCancellable?
+  private var systemLowDataObservation: AnyCancellable?
   private let playbackWindow = M7PlaybackWindowCoordinator()
   var playbackPageShortcuts: PlaybackPageShortcutActions?
   var shareURLForPlayback: URL? {
@@ -865,6 +870,7 @@ import WebKit
   }
   private func applySettings(_ settings: MacSettings) {
     let previous = appSettings
+    let systemLowData = SystemNetworkState.shared.lowDataMode
     appSettings = settings
     LiveInteractionPreferences.shared.update(settings)
     if previous.bool(.dockBadge) != settings.bool(.dockBadge) { updateDockBadge() }
@@ -883,17 +889,19 @@ import WebKit
     playbackPreferences.codec = PlaybackCodec(rawValue: settings.text(.codec)) ?? .h264
     playbackPreferences.quality =
       settings.number(.quality) > 0 ? Int(settings.number(.quality)) : nil
-    playbackPreferences.qualityCeiling = LowDataPolicy.qualityCeiling(settings)
-    playbackPreferences.codecOrder = LowDataPolicy.codecOrder(settings)
+    playbackPreferences.qualityCeiling = LowDataPolicy.qualityCeiling(
+      settings, systemLowData: systemLowData)
+    playbackPreferences.codecOrder = LowDataPolicy.codecOrder(settings, systemLowData: systemLowData)
     // Cover views read this synchronously, so it cannot wait for the actor.
-    ImageCache.setLowDataMode(settings.bool(.lowDataMode))
+    ImageCache.setLowDataMode(LowDataPolicy.enabled(settings, systemLowData: systemLowData))
     playbackPreferences.avoidP2P = settings.bool(.avoidP2P)
     let audioPreference = PlaybackAudioPreference(rawValue: settings.text(.audioQuality)) ?? .auto
     if playbackPreferences.audio != audioPreference { playbackPreferences.audioStreamID = nil }
     playbackPreferences.audio = audioPreference
-    playbackPreferences.audioCeiling = LowDataPolicy.audioCeiling(settings)
+    playbackPreferences.audioCeiling = LowDataPolicy.audioCeiling(
+      settings, systemLowData: systemLowData)
     pgcPlayback?.updatePreferences(playbackPreferences)
-    livePlayback?.applyLowDataMode(settings)
+    livePlayback?.applyLowDataMode(settings, systemLowData: systemLowData)
     scrollAcceleration.setEnabled(settings.bool(.scrollAcceleration))
     configureNotifications()
     for target in [player, pgcPlayback?.player].compactMap({ $0 }) {
@@ -902,7 +910,20 @@ import WebKit
     if previous.bool(.autoSkipClips) != settings.bool(.autoSkipClips) {
       pgcPlayback?.automaticSkipChanged()
     }
-    cdn.apply(settings)
+    cdn.apply(settings, systemLowData: systemLowData)
+  }
+
+  /// System Low Data Mode is per Wi-Fi network; re-apply settings when it changes so covers,
+  /// playback ceilings, CDN probing and the live chat connection follow automatically.
+  private func observeSystemLowData() {
+    systemLowDataObservation = SystemNetworkState.shared.$lowDataMode
+      .dropFirst()
+      .removeDuplicates()
+      .sink { [weak self] _ in
+        guard let self else { return }
+        self.applySettings(self.appSettings)
+      }
+    SystemNetworkState.shared.start()
   }
   static func configurePlayerPreferences(
     _ target: PlayerModel,
@@ -1088,6 +1109,7 @@ import WebKit
       createdAt: Date(timeIntervalSince1970: 1_760_020_000)),
   ]
   init() {
+    defer { observeSystemLowData() }
     let bookmarkStore = (try? PlaybackBookmarkStore.recover()) ?? (try? PlaybackBookmarkStore())
     playbackBookmarks = bookmarkStore ?? (try! PlaybackBookmarkStore(memoryOnly: true))
     if let error = playbackBookmarks.loadError {

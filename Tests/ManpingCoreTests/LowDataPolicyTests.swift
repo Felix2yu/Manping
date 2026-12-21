@@ -121,6 +121,21 @@ final class LowDataPolicyTests: XCTestCase {
     XCTAssertFalse(LowDataPolicy.skipLiveChat(settings))
   }
 
+  func testSystemLowDataModeAutomaticallyEnablesEverySavingStrategy() {
+    let settings = MacSettings()
+    XCTAssertFalse(settings.bool(.lowDataMode))
+    XCTAssertTrue(LowDataPolicy.enabled(settings, systemLowData: true))
+    XCTAssertEqual(LowDataPolicy.qualityCeiling(settings, systemLowData: true), 64)
+    XCTAssertEqual(LowDataPolicy.codecOrder(settings, systemLowData: true), [.av1, .hevc, .h264])
+    XCTAssertEqual(LowDataPolicy.audioCeiling(settings, systemLowData: true), .aac)
+    XCTAssertEqual(LowDataPolicy.danmakuRefreshSeconds(settings, systemLowData: true), 300)
+    XCTAssertTrue(LowDataPolicy.skipCDNBenchmark(settings, systemLowData: true))
+    XCTAssertEqual(LowDataPolicy.liveQualityCeiling(settings, systemLowData: true), 150)
+    XCTAssertTrue(LowDataPolicy.skipLiveChat(settings, systemLowData: true))
+    XCTAssertFalse(settings.bool(.lowDataMode), "system mode must not rewrite the manual preference")
+    XCTAssertNil(LowDataPolicy.qualityCeiling(settings, systemLowData: false))
+  }
+
   func testCoverAndAvatarGetSmallRenditions() throws {
     func small(_ string: String, file: StaticString = #filePath, line: UInt = #line) throws -> String {
       try XCTUnwrap(LowDataPolicy.smallImageURL(for: URL(string: string)!), file: file, line: line).absoluteString

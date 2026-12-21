@@ -371,7 +371,8 @@ enum MpvParkingBudget {
     danmakuRefreshTask?.cancel()
     danmakuRefreshTask = nil
     let effective = interval ?? LowDataPolicy.danmakuRefreshSeconds(
-      MacSettings.load(from: PerformanceEnvironment.defaults)) ?? Self.danmakuRefreshInterval
+      MacSettings.load(from: PerformanceEnvironment.defaults),
+      systemLowData: SystemNetworkState.shared.lowDataMode) ?? Self.danmakuRefreshInterval
     guard effective.isFinite, effective > 0 else { return }
     danmakuRefreshTask = Task { [weak self] in
       while !Task.isCancelled {

@@ -32,13 +32,14 @@ struct ProxyHealthFetcher: CDNRangeFetching {
     var profile = CDNRefreshProfile.balanced
     var userForwardMB = 300.0, userBackMB = 0.0
     init() {}
-    init(_ settings: MacSettings) {
+    init(_ settings: MacSettings, systemLowData: Bool = false) {
       auto = settings.bool(.cdnAuto)
+      let lowData = LowDataPolicy.enabled(settings, systemLowData: systemLowData)
       // Parallel nodes fetch overlapping ranges; 低流量模式 keeps the stored choice intact
       // but never spends that extra bandwidth.
-      multiSource = settings.bool(.cdnMultiSource) && !settings.bool(.lowDataMode)
+      multiSource = settings.bool(.cdnMultiSource) && !lowData
       // 低流量模式 reuses cached results or the issued node, never spending bytes on a probe.
-      skipProbe = LowDataPolicy.skipCDNBenchmark(settings)
+      skipProbe = LowDataPolicy.skipCDNBenchmark(settings, systemLowData: systemLowData)
       stallRecovery = settings.bool(.cdnStallRecovery); smartCache = settings.bool(.smartCache)
       adaptiveQuality = settings.bool(.adaptiveQuality)
       profile = CDNRefreshProfile(rawValue: settings.text(.cdnRefresh)) ?? .balanced
@@ -151,7 +152,8 @@ struct ProxyHealthFetcher: CDNRangeFetching {
 
   init(defaults: any PreferencesStore = PerformanceEnvironment.defaults) {
     store = CDNStore(defaults: defaults)
-    settings = Settings(MacSettings.load(from: defaults))
+    settings = Settings(MacSettings.load(from: defaults),
+      systemLowData: SystemNetworkState.shared.lowDataMode)
     relay = MediaRelay(fetcher: fetcher)
     prober = CDNProber(fetcher: fetcher)
     pathMonitor.pathUpdateHandler = { [weak self] path in
@@ -163,7 +165,11 @@ struct ProxyHealthFetcher: CDNRangeFetching {
 
   /// Re-applies the smart cache after Player received the user's runtime cache options.
   func apply(_ macSettings: MacSettings) {
-    let next = Settings(macSettings)
+    apply(macSettings, systemLowData: SystemNetworkState.shared.lowDataMode)
+  }
+
+  func apply(_ macSettings: MacSettings, systemLowData: Bool) {
+    let next = Settings(macSettings, systemLowData: systemLowData)
     let multiChanged = next.multiSource != settings.multiSource
     settings = next
     if !automaticAlternativesAllowed {
