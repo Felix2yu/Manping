@@ -1676,6 +1676,7 @@ import WebKit
       service: service, player: player,
       preferences: playbackPreferences, usesFixtures: usesUIFixtures, cdn: cdn)
     pgcPlayback = playback
+    playback.onCodecPicked = { [weak self] stream in self?.persistCodec(for: stream) }
     playback.onPlaybackEnd = { [weak self] in self?.requestNextPlayback() }
     playback.onEpisodeChange = { [weak self] in
       self?.noteNavigation()
@@ -2926,6 +2927,16 @@ import WebKit
     guard let window = player.surface?.window ?? NSApp.mainWindow else { return }
     window.toggleFullScreen(nil)
   }
+  /// 把播放流所用编码写回设置项，使下次打开视频/剧集仍能选中同一种编码。
+  /// 单视频与剧集两条切换路径都走这里，避免只改内存而不落盘。
+  func persistCodec(for stream: MediaStream) {
+    let codec: PlaybackCodec =
+      stream.codec.hasPrefix("av01")
+      ? .av1 : (stream.codec.hasPrefix("hev") || stream.codec.hasPrefix("hvc") ? .hevc : .h264)
+    // The codec is a catalog setting: change it through the settings model, so the settings
+    // window, `appSettings` and the stored value agree (and a later edit cannot revert it).
+    settingsModel.set(.codec, .text(codec.rawValue))
+  }
   /// `persist: false` is used by automatic downgrades so they do not overwrite the user's choice.
   func changeQuality(_ stream: MediaStream, persist: Bool = true, recovering: Bool = false) {
     guard let manifest, manifest.video.contains(where: { $0.id == stream.id }),
@@ -2937,12 +2948,7 @@ import WebKit
     selectedAudio = audio
     if persist {
       playbackPreferences.lastQuality = stream.quality
-      let codec: PlaybackCodec =
-        stream.codec.hasPrefix("av01")
-        ? .av1 : (stream.codec.hasPrefix("hev") || stream.codec.hasPrefix("hvc") ? .hevc : .h264)
-      // The codec is a catalog setting: change it through the settings model, so the settings
-      // window, `appSettings` and the stored value agree (and a later edit cannot revert it).
-      settingsModel.set(.codec, .text(codec.rawValue))
+      persistCodec(for: stream)
     }
     if usesUIFixtures {
       #if DEBUG
@@ -2950,6 +2956,9 @@ import WebKit
       #else
         return
       #endif
+    }
+    if persist {
+      FeedbackCenter.warnSoftwareDecodeIfNeeded(stream, supportsHardware: Self.supportsHardware)
     }
     let target = player
     let generation = clipGeneration

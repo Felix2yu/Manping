@@ -194,6 +194,10 @@ public enum PlaybackCodec: String, CaseIterable, Sendable {
     case .av1: return stream.codecID == 13 || codec.hasPrefix("av01")
     }
   }
+  /// The standard codec family a stream belongs to, if any.
+  public static func matching(_ stream: MediaStream) -> PlaybackCodec? {
+    allCases.first { $0.matches(stream) }
+  }
 }
 
 public enum PlaybackAudioPreference: String, CaseIterable, Sendable {
@@ -248,20 +252,29 @@ public struct PlaybackSelection: Sendable {
   public let audio: MediaStream
   public let videoURL: URL
   public let audioURL: URL
+  /// The chosen video codec cannot be decoded in hardware on this device, so playback will use
+  /// software decoding. The UI uses this to warn the user rather than silently swapping codecs.
+  public let needsSoftwareDecode: Bool
 }
 
 public enum PlaybackSelector {
   public static let defaultQualityCeiling = 116
   public static func select(
     _ manifest: PlaybackManifest, preferences: PlaybackPreferences = .init(),
-    supportsHardware: (PlaybackCodec) -> Bool = { $0 == .h264 }
+    supportsHardware: (PlaybackCodec) -> Bool = { _ in true }
   ) throws -> PlaybackSelection {
-    // H.264 remains the compatibility baseline. Higher codecs require the caller's hardware verdict.
-    let supported = manifest.video.filter { stream in
-      PlaybackCodec.h264.matches(stream)
-        || PlaybackCodec.allCases.contains {
-          $0 != .h264 && $0.matches(stream) && supportsHardware($0)
-        }
+    // 低流量模式是自动策略，仍只在硬解可用的流里逐级回退，避免软解耗电。默认模式尊重用户的
+    // 主动选择：即使要软解也不静默剔除，改由 UI 提示（needsSoftwareDecode）。
+    let supported: [MediaStream]
+    if preferences.codecOrder != nil {
+      supported = manifest.video.filter { stream in
+        PlaybackCodec.h264.matches(stream)
+          || PlaybackCodec.allCases.contains {
+            $0 != .h264 && $0.matches(stream) && supportsHardware($0)
+          }
+      }
+    } else {
+      supported = manifest.video
     }
     let eligible = supported.filter { stream in
       !preferences.avoidP2P || ([stream.url] + stream.backupURLs).contains(where: { !isP2P($0) })
@@ -304,12 +317,17 @@ public enum PlaybackSelector {
     let candidates = eligible.filter { $0.quality == quality }.sorted {
       $0.bandwidth > $1.bandwidth
     }
-    // Low-data mode supplies AV1 → HEVC → H.264; the default keeps the user's 首选编码 with an
-    // H.264 fallback. `supported` already removed codecs the device cannot decode in hardware.
-    let codecSequence = preferences.codecOrder ?? [preferences.codec, .h264]
+    // Low-data mode supplies AV1 → HEVC → H.264; the default keeps the user's 首选编码 but falls
+    // back through HEVC before H.264, so a missing AV1 tier no longer jumps straight to AVC.
+    // Codecs the device cannot decode in hardware remain selectable; `needsSoftwareDecode` tells
+    // the UI to warn instead of silently replacing the viewer's choice.
+    let codecSequence = preferences.codecOrder ?? [preferences.codec, .hevc, .h264]
     let video =
       codecSequence.lazy.compactMap { codec in candidates.first(where: { codec.matches($0) }) }.first
       ?? candidates[0]
+    let videoCodec = PlaybackCodec.allCases.first { $0.matches(video) }
+    let needsSoftwareDecode =
+      videoCodec.map { $0 != .h264 && !supportsHardware($0) } ?? false
     func selectedURL(_ stream: MediaStream) throws -> URL {
       guard preferences.avoidP2P else { return stream.url }
       guard let url = ([stream.url] + stream.backupURLs).first(where: { !isP2P($0) }) else {
@@ -319,7 +337,8 @@ public enum PlaybackSelector {
     }
     return PlaybackSelection(
       video: video, audio: audio,
-      videoURL: try selectedURL(video), audioURL: try selectedURL(audio))
+      videoURL: try selectedURL(video), audioURL: try selectedURL(audio),
+      needsSoftwareDecode: needsSoftwareDecode)
   }
   public static func isP2P(_ url: URL) -> Bool {
     let host = url.host?.lowercased() ?? ""
