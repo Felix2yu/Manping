@@ -295,6 +295,10 @@ struct MomentFeedSnapshot {
       let expected = stateIdentities[item.id], let operations else { return }
     guard expected.token != nil else { requiresLogin(); return }
     let revision = generation; let target = !isLiked(item)
+    let previousCount = likeCount(item)
+    // 点击即反馈：先落到本地状态，提交结果只负责确认或回滚，不再等网络回写图标与计数。
+    likedOverrides[item.id] = target
+    likeCounts[item.id] = max(0, previousCount + (target ? 1 : -1))
     busy.insert(item.id); mutationError = nil
     let task = Task { @MainActor [weak self, auth] in
       do {
@@ -305,15 +309,19 @@ struct MomentFeedSnapshot {
         }
         try await operations.setLiked(dynamicID: dynamicID, authorID: authorID,
           liked: target, expectedIdentity: snapshot)
+        // 请求已提交成功：即便随后身份或页面发生变化，也要保留乐观状态并解除忙碌。
         let current = await auth.authSnapshot()
-        try Task.checkCancellation()
-        guard self.generation == revision, self.sameIdentity(snapshot, current) else { return }
-        self.likedOverrides[item.id] = target
-        self.likeCounts[item.id] = max(0, self.likeCount(item) + (target ? 1 : -1))
-        self.stateIdentities[item.id] = snapshot
+        if self.generation == revision, self.sameIdentity(snapshot, current) {
+          self.stateIdentities[item.id] = snapshot
+        }
         self.busy.remove(item.id); self.writes[item.id] = nil
       } catch {
         guard let self, self.generation == revision else { return }
+        // CancellationError 可能发生在请求发出之后、后端已生效，保留乐观状态以免界面与服务端相反。
+        if !(error is CancellationError) {
+          self.likedOverrides[item.id] = !target
+          self.likeCounts[item.id] = previousCount
+        }
         self.busy.remove(item.id); self.writes[item.id] = nil
         if Self.needsLogin(error) { requiresLogin() }
         else if !(error is CancellationError) { self.mutationError = Self.message(error) }

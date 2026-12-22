@@ -138,8 +138,8 @@ private struct MomentVideoMetadata: View {
     HStack(spacing: 6) {
       MomentAuthor(item: item, model: model, compact: true)
       Button { Task { await feed.toggleLike(item) { model.showingLogin = true } } } label: {
-        if feed.busy.contains(item.id) { ProgressView().controlSize(.mini) }
-        else { Image(systemName: feed.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup").font(.system(size: 11)) }
+        Image(systemName: feed.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup")
+          .font(.system(size: 11)).opacity(feed.busy.contains(item.id) ? 0.5 : 1)
       }.buttonStyle(ChromeButtonStyle(selected: feed.isLiked(item), icon: true, capsule: true))
         .frame(width: 26, height: 26).disabled(!feed.canLike(item)).help("点赞")
         .accessibilityLabel(feed.isLiked(item) ? "取消点赞" : "点赞")
@@ -163,10 +163,10 @@ private struct MomentOperationRow: View {
     HStack(spacing: 12) {
       Button { Task { await feed.toggleLike(item) { model.showingLogin = true } } } label: {
         HStack(spacing: 8) {
-          if feed.busy.contains(item.id) { ProgressView().controlSize(.mini) }
-          else { Image(systemName: feed.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup") }
+          Image(systemName: feed.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup")
           Text("\(feed.likeCount(item))").monospacedDigit()
         }.font(Theme.Font.caption).frame(height: 28).padding(.horizontal, 10)
+          .opacity(feed.busy.contains(item.id) ? 0.5 : 1)
       }.buttonStyle(ChromeButtonStyle(selected: feed.isLiked(item), capsule: true)).disabled(!feed.canLike(item)).help("点赞")
       Button(action: showComments) {
         Label("\(item.replies)", systemImage: "bubble.right").font(Theme.Font.caption)
