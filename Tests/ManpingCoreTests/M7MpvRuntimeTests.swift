@@ -64,4 +64,21 @@ final class M7MpvRuntimeTests: XCTestCase {
     XCTAssertFalse(settings.set(.volumeNormalization, .text("aggressive"), capabilities: capabilities))
     XCTAssertEqual(settings.text(.volumeNormalization), "dynamic")
   }
+  func testSubtitleDelayNormalizesToTenthsAndRejectsNonfiniteValues() {
+    XCTAssertEqual(MpvRuntimePlan.subtitleDelay(0.26), 0.3)
+    XCTAssertEqual(MpvRuntimePlan.subtitleDelay(-1.24), -1.2)
+    XCTAssertEqual(MpvRuntimePlan.subtitleDelay(99), 10)
+    XCTAssertEqual(MpvRuntimePlan.subtitleDelay(-99), -10)
+    XCTAssertEqual(MpvRuntimePlan.subtitleDelay(0.01), 0)
+    XCTAssertNil(MpvRuntimePlan.subtitleDelay(.nan))
+    XCTAssertNil(MpvRuntimePlan.subtitleDelay(.infinity))
+  }
+  func testIPCObservedPropertiesCoverExternalSyncFields() {
+    let observed = MpvRuntimePlan.ipcObservedProperties
+    XCTAssertEqual(Set(observed).count, observed.count)
+    for name in ["time-pos", "duration", "pause", "speed", "volume", "chapter-list",
+      "sub-delay", "aid", "sid", "af", "glsl-shaders"] {
+      XCTAssertTrue(observed.contains(name), "missing \(name)")
+    }
+  }
 }

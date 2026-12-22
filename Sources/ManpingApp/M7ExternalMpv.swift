@@ -10,6 +10,11 @@ struct M7ExternalMpvState: Sendable {
   var eof = false
   var speed: Double = 1
   var volume: Double = 80
+  var subtitleDelay: Double = 0
+  var audioTrack = 0
+  var subtitleTrack = 0
+  var audioFilter = ""
+  var shaders: [String] = []
   var chapters: [PlaybackChapter] = []
   var error: String?
   var exited = false
@@ -90,6 +95,8 @@ final class M7ExternalMpv: @unchecked Sendable {
     queue.async { [self] in
       guard !stopped else { return }
       state.time = 0; state.duration = 0; state.chapters = []
+      state.subtitleDelay = 0; state.audioTrack = 0; state.subtitleTrack = 0
+      state.audioFilter = ""; state.shaders = []
       state.eof = false; state.idle = true; state.error = nil
       awaitingLoad = true
       send(["set_property", "pause", paused ? "yes" : "no"])
@@ -159,8 +166,9 @@ final class M7ExternalMpv: @unchecked Sendable {
       return
     }
     descriptor = fd
-    let names = ["time-pos", "duration", "pause", "idle-active", "eof-reached", "speed", "volume", "chapter-list"]
-    for (id, name) in names.enumerated() { send(["observe_property", String(id + 1), name]) }
+    for (id, name) in MpvRuntimePlan.ipcObservedProperties.enumerated() {
+      _ = sendObject(Self.observeCommand(id: id + 1, name: name))
+    }
     flush()
   }
   private func flush() {
@@ -212,21 +220,43 @@ final class M7ExternalMpv: @unchecked Sendable {
       }
       update(state); return
     }
-    guard object["event"] as? String == "property-change", let name = object["name"] as? String else {
-      if let error = object["error"] as? String, error != "success", awaitingLoad,
-        let requestID = loadRequestID, (object["request_id"] as? NSNumber)?.intValue == requestID {
-        state.error = "外部 mpv 无法加载视频：" + String(error.prefix(120))
-        awaitingLoad = false; loadRequestID = nil
+    if object["event"] as? String == "property-change" {
+      if let name = object["name"] as? String,
+        Self.applyPropertyChange(object, name: name, awaitingLoad: awaitingLoad, to: &state) {
         update(state)
       }
       return
     }
+    if let error = object["error"] as? String, error != "success", awaitingLoad,
+      let requestID = loadRequestID, (object["request_id"] as? NSNumber)?.intValue == requestID {
+      state.error = "外部 mpv 无法加载视频：" + String(error.prefix(120))
+      awaitingLoad = false; loadRequestID = nil
+      update(state)
+    }
+  }
+  /// mpv rejects a JSON string as the observation id (`invalid parameter`), so the id must stay numeric.
+  static func observeCommand(id: Int, name: String) -> [Any] { ["observe_property", id, name] }
+  /// Applies one JSON IPC property-change payload. Pure so external mpv responses can be
+  /// verified without spawning a process; unknown or malformed values leave the state intact.
+  static func applyPropertyChange(_ object: [String: Any], name: String, awaitingLoad: Bool = false,
+    to state: inout M7ExternalMpvState) -> Bool {
     let number = (object["data"] as? NSNumber)?.doubleValue
+    let integer = (object["data"] as? NSNumber)?.intValue
     switch name {
     case "time-pos": if let number, number.isFinite { state.time = max(0, number) }
     case "duration": if let number, number.isFinite { state.duration = max(0, number) }
     case "speed": if let number, number.isFinite { state.speed = max(0.01, number) }
     case "volume": if let number, number.isFinite { state.volume = max(0, number) }
+    case "sub-delay": if let number, let value = MpvRuntimePlan.subtitleDelay(number) { state.subtitleDelay = value }
+    case "aid": if let integer { state.audioTrack = integer }
+    case "sid": if let integer { state.subtitleTrack = integer }
+    case "af":
+      // mpv 0.42 reports filters as [{name, enabled, params}]; older builds may use a plain string.
+      if let text = object["data"] as? String { state.audioFilter = text }
+      else if let rows = object["data"] as? [[String: Any]] {
+        state.audioFilter = rows.compactMap { $0["name"] as? String }.joined(separator: ",")
+      }
+    case "glsl-shaders": if let list = object["data"] as? [String] { state.shaders = list }
     case "pause": if let value = object["data"] as? Bool { state.paused = value }
     case "idle-active": if !awaitingLoad, let value = object["data"] as? Bool { state.idle = value }
     case "eof-reached": if !awaitingLoad, let value = object["data"] as? Bool { state.eof = value }
@@ -234,9 +264,9 @@ final class M7ExternalMpv: @unchecked Sendable {
       if let rows = object["data"] as? [[String: Any]],
         let data = try? JSONSerialization.data(withJSONObject: Array(rows.prefix(1024))),
         let chapters = try? PlaybackChapter.parse(data) { state.chapters = chapters }
-    default: return
+    default: return false
     }
-    update(state)
+    return true
   }
   private func fail(_ message: String) {
     state.error = message; state.exited = true; update(state)
