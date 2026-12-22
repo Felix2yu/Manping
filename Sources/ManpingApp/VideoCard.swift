@@ -110,6 +110,7 @@ struct VideoCover: View {
   var recommendationReason: String? = nil
   var bvid: String? = nil
   var watchedCompact = false
+  var memberOnly = false
   @Environment(\.watchHistory) private var watchHistory
   /// Inside a grid the card tracks the pointer once for every cell; a per-cover hover region
   /// would make SwiftUI hit-test the moving content on every scroll frame. Outside a grid (the
@@ -130,8 +131,13 @@ struct VideoCover: View {
     }
       .overlay(alignment: .topLeading) {
         if let recommendationReason, !recommendationReason.isEmpty {
-          RecommendBadge(text: recommendationReason).padding(8).padding(.trailing, 40)
+          // 右上角有会员专享标识时多留出其宽度（约 58pt）与间距，避免两枚角标重叠。
+          RecommendBadge(text: recommendationReason).padding(8)
+            .padding(.trailing, memberOnly ? 68 : 40)
         }
+      }
+      .overlay(alignment: .topTrailing) {
+        if memberOnly { MemberOnlyBadge().padding(8) }
       }
       .overlay(alignment: .bottomTrailing) {
         HStack(spacing: 6) {
@@ -238,12 +244,14 @@ struct VideoCard: View {
       Button(action: action) {
         VStack(alignment: .leading, spacing: Theme.cardTitleGap) {
           VideoCover(url: video.cover, duration: video.duration, views: video.views, viewsText: video.viewsText,
-            recommendationReason: video.recommendationReason, bvid: video.watchBVID)
+            recommendationReason: video.recommendationReason, bvid: video.watchBVID,
+            memberOnly: video.isMemberOnly)
           Text(video.title).font(Theme.Font.headline).foregroundStyle(Theme.text(scheme))
             .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }.contentShape(Rectangle())
-      }.buttonStyle(CardPressStyle()).accessibilityLabel("播放 \(video.title)，\(video.author)")
+      }.buttonStyle(CardPressStyle())
+        .accessibilityLabel("播放 \(video.title)，\(video.author)\(video.isMemberOnly ? "，会员专享" : "")")
         .demoAnchor("card.\(video.title)")
       CardMetadataLine(author: video.author, authorID: video.authorID, rest: metadata, date: dateText ?? publishDate, action: action)
     }.cardHover()

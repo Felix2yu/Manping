@@ -827,6 +827,50 @@ final class RPCTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(legacy.subpartitionID)
   }
 
+  func testRPCAdaptersPropagateMemberOnlyFromCardBadges() throws {
+    var ugc = Bilibili_App_Interfaces_V1_CardUGC()
+    ugc.bvid = "BV1fixture01"
+    ugc.cid = 456
+    ugc.duration = 90
+    ugc.badge = "会员"
+    var cursorItem = Bilibili_App_Interfaces_V1_CursorItem()
+    cursorItem.kid = 321
+    cursorItem.oid = 789
+    cursorItem.title = "History"
+    cursorItem.business = "archive"
+    cursorItem.cardUgc = ugc
+    var cursorReply = Bilibili_App_Interfaces_V1_CursorV2Reply()
+    cursorReply.items = [cursorItem]
+    cursorReply.cursor.max = 10
+    let history = try BiliRPCAdapter.history(cursorReply)
+    guard case .video(let historyCard, _) = history.items[0].content else {
+      return XCTFail("history video")
+    }
+    XCTAssertTrue(historyCard.isMemberOnly)
+    guard case .video(let historyVideo) = LibraryEntry.rpcVideo(historyCard).destination else {
+      return XCTFail("history entry")
+    }
+    XCTAssertTrue(historyVideo.isMemberOnly)
+
+    var video = Bilibili_App_Card_V1_SmallCoverV5()
+    video.base.cardGoto = "av"
+    video.base.param = "123"
+    video.cornerMarkStyle.text = "会员专享"
+    var card = Bilibili_App_Card_V1_Card()
+    card.smallCoverV5 = video
+    var popularReply = Bilibili_App_Show_Popular_V1_PopularReply()
+    popularReply.items = [card]
+    let popular = try BiliRPCAdapter.popular(popularReply)
+    guard case .video(let popularCard, _, _) = popular.items[0] else {
+      return XCTFail("popular video")
+    }
+    XCTAssertTrue(popularCard.isMemberOnly)
+    let legacy = try JSONDecoder().decode(
+      RPCVideoCard.self,
+      from: Data(#"{"aid":123,"bvid":"","cid":321,"title":"A","duration":125,"views":100,"uri":""}"#.utf8))
+    XCTAssertFalse(legacy.isMemberOnly)
+  }
+
   func testPopularTopEntranceStillAdvancesFinalPageCursor() throws {
     var reply = Bilibili_App_Show_Popular_V1_PopularReply()
     var topic = Bilibili_App_Card_V1_Card()

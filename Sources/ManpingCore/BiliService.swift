@@ -1182,7 +1182,39 @@ public actor BiliService {
       fields, timestampMilliseconds: Int64(now().timeIntervalSince1970 * 1000),
       accessKey: nil)
   }
-  public func accountName() async throws -> String {
-    try await json("/x/web-interface/nav")["uname"] as? String ?? "已登录"
+  public func accountNav() async throws -> AccountNavInfo {
+    let payload = try await json("/x/web-interface/nav")
+    let name = payload["uname"] as? String ?? "已登录"
+    return AccountNavInfo(
+      name: name, membership: Self.accountMembership(fromNav: payload, now: now()))
+  }
+  public func accountName() async throws -> String { try await accountNav().name }
+  /// `/x/web-interface/nav` 的 `vip.status` 与 `vip.due_date`：有效会员为 active，
+  /// 非会员或已过期为 inactive；响应缺少 `vip` 字段时保持 unknown，不据此拦截播放。
+  nonisolated static func accountMembership(fromNav payload: [String: Any], now: Date) -> AccountMembership {
+    guard let vip = payload["vip"] as? [String: Any] else { return .unknown }
+    let status = JSONValue.int(vip["status"])
+    let due = JSONValue.int64(vip["due_date"]) ?? 0
+    if status >= 1 {
+      if due > 0, due <= Int64(now.timeIntervalSince1970) { return .inactive }
+      return .active
+    }
+    return .inactive
+  }
+}
+
+/// 当前登录账号的大会员资格；仅用于会员专享视频入口提示，不影响列表标识展示。
+public enum AccountMembership: Sendable, Equatable {
+  case unknown
+  case active
+  case inactive
+}
+
+public struct AccountNavInfo: Sendable, Equatable {
+  public let name: String
+  public let membership: AccountMembership
+  public init(name: String, membership: AccountMembership) {
+    self.name = name
+    self.membership = membership
   }
 }

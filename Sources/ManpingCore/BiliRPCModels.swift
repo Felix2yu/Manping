@@ -78,18 +78,47 @@ public struct RPCVideoCard: Codable, Sendable, Equatable {
   public let partitionName: String?
   public let subpartitionID: Int?
   public let subpartitionName: String?
+  /// 会员 / 付费 / 充电专属等需要特定权益才能观看的内容；普通视频保持 false。
+  public let isMemberOnly: Bool
   public init(
     aid: Int64, bvid: String, cid: Int64, title: String, cover: URL?, author: RPCUser?,
     duration: Int64, views: Int64, uri: String, publishedAt: Int64? = nil,
     subtitle: String? = nil, recommendationReason: String? = nil,
     partitionID: Int? = nil, partitionName: String? = nil,
-    subpartitionID: Int? = nil, subpartitionName: String? = nil
+    subpartitionID: Int? = nil, subpartitionName: String? = nil,
+    isMemberOnly: Bool = false
   ) {
     self.aid = aid; self.bvid = bvid; self.cid = cid; self.title = title; self.cover = cover
     self.author = author; self.duration = duration; self.views = views; self.uri = uri
     self.publishedAt = publishedAt; self.subtitle = subtitle; self.recommendationReason = recommendationReason
     self.partitionID = partitionID; self.partitionName = partitionName
     self.subpartitionID = subpartitionID; self.subpartitionName = subpartitionName
+    self.isMemberOnly = isMemberOnly
+  }
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    aid = try values.decode(Int64.self, forKey: .aid)
+    bvid = try values.decode(String.self, forKey: .bvid)
+    cid = try values.decode(Int64.self, forKey: .cid)
+    title = try values.decode(String.self, forKey: .title)
+    cover = try values.decodeIfPresent(URL.self, forKey: .cover)
+    author = try values.decodeIfPresent(RPCUser.self, forKey: .author)
+    duration = try values.decode(Int64.self, forKey: .duration)
+    views = try values.decode(Int64.self, forKey: .views)
+    uri = try values.decode(String.self, forKey: .uri)
+    publishedAt = try values.decodeIfPresent(Int64.self, forKey: .publishedAt)
+    subtitle = try values.decodeIfPresent(String.self, forKey: .subtitle)
+    recommendationReason = try values.decodeIfPresent(String.self, forKey: .recommendationReason)
+    partitionID = try values.decodeIfPresent(Int.self, forKey: .partitionID)
+    partitionName = try values.decodeIfPresent(String.self, forKey: .partitionName)
+    subpartitionID = try values.decodeIfPresent(Int.self, forKey: .subpartitionID)
+    subpartitionName = try values.decodeIfPresent(String.self, forKey: .subpartitionName)
+    isMemberOnly = try values.decodeIfPresent(Bool.self, forKey: .isMemberOnly) ?? false
+  }
+  enum CodingKeys: String, CodingKey {
+    case aid, bvid, cid, title, cover, author, duration, views, uri, publishedAt, subtitle
+    case recommendationReason, partitionID, partitionName, subpartitionID, subpartitionName
+    case isMemberOnly
   }
 }
 public struct RPCArticleCard: Codable, Sendable, Equatable {

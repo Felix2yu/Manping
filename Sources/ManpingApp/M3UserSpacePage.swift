@@ -23,7 +23,7 @@ struct M3UserSpacePage: View {
     _library = StateObject(wrappedValue: LibraryModel(model: model))
     _dynamics = StateObject(wrappedValue: M3UserDynamicsModel(model: model))
     _relations = StateObject(wrappedValue: UserRelationsModel(service: model.service))
-    _selection = State(initialValue: SpacePageSelection(tab: SpacePageMemory.read(mid: mid) ?? "主页"))
+    _selection = State(initialValue: SpacePageSelection(tab: SpacePageMemory.initial(mid: mid)))
     if PerformanceOptions.scrollPage == "space" { _selection = State(initialValue: SpacePageSelection(tab: "投稿")) }
     #if DEBUG
     let args = ProcessInfo.processInfo.arguments
@@ -63,6 +63,12 @@ struct M3UserSpacePage: View {
       .task(id: "\(mid):\(library.identityVersion)") { await library.loadSpaceProfile(mid: mid) }
       .task(id: "\(mid):\(relations.identityVersion)") { await relations.load(mid: mid) }
       .task(id: mid) { applyRegionalSearch() }
+      .onChange(of: selection.tab) { _, tab in SpacePageMemory.save(tab, mid: mid) }
+      .onChange(of: mid) { _, newMid in
+        // Overlay pages keep their SwiftUI identity when only the UID changes.
+        selection = SpacePageSelection(tab: SpacePageMemory.initial(mid: newMid))
+        keyword = ""; order = .pubdate; tid = 0; descending = false
+      }
       .onChange(of: library.collections) { _, items in
         #if DEBUG
         if DebugUIFixtures.enabled, ProcessInfo.processInfo.arguments.contains("--ui-space-detail"),
@@ -115,13 +121,17 @@ struct M3UserSpacePage: View {
     }.padding(.top, 50).padding(.horizontal, 16).padding(.bottom, 18)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(alignment: .top) {
-        ZStack {
-          Theme.panel(scheme)
-          if let banner = profile?.banner {
-            CachedImage(url: banner).frame(height: 210).clipped()
-            Theme.panel(scheme).opacity(0.86)
+        GeometryReader { proxy in
+          ZStack {
+            Theme.panel(scheme)
+            if let banner = profile?.banner {
+              CachedImage(url: banner).frame(width: proxy.size.width, height: proxy.size.height)
+              Theme.panel(scheme).opacity(0.86)
+            }
           }
-        }.clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
+          .frame(width: proxy.size.width, height: proxy.size.height)
+          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
+        }
       }
   }
   @ViewBuilder private func stat(_ value: Int?, _ label: String, route: AppModel.OverlayRoute? = nil) -> some View {
@@ -142,7 +152,6 @@ struct M3UserSpacePage: View {
   /// Remembers the last tab per UP主 so reopening the page lands where the user left it.
   private func selectTab(_ tab: String) {
     selection.tab = tab; selection.selectedCollection = nil
-    SpacePageMemory.save(tab, mid: mid)
   }
   private func countTitle(_ text: String, _ count: Int?) -> String { count.map { "\(text) \($0)" } ?? text }
   private var home: some View {
@@ -281,7 +290,11 @@ struct M3UserSpacePage: View {
             HStack(spacing: 12) {
               Text("\(index + 1)").font(Theme.Font.caption.monospacedDigit()).frame(width: 24)
               CachedImage(url: entry.cover).frame(width: 96, height: 54).clipped().clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
-              VStack(alignment: .leading, spacing: 5) { Text(entry.title).font(Theme.Font.headline); Text(entry.subtitle).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)) }
+              VStack(alignment: .leading, spacing: 5) {
+                Text(entry.title).font(Theme.Font.headline)
+                Text(entry.subtitle).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+                if case .video(let video) = entry.destination, video.isMemberOnly { MemberOnlyBadge() }
+              }
               Spacer()
               if isPlaying(entry) { Image(systemName: "speaker.wave.2.fill").foregroundStyle(Theme.accentText(scheme)) }
             }.padding(8).background(isPlaying(entry) ? Theme.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install a verified Manping app, keeping a rollback backup when replacing an existing app."""
+"""Install a verified Manping app; replace the destination atomically without retaining a backup."""
 import argparse
 import hashlib
 import json
@@ -68,7 +68,7 @@ def quit_running(app: pathlib.Path) -> None:
 
 
 def install(source: pathlib.Path, destination: pathlib.Path, replace: bool, dry_run: bool,
-            skip_register: bool, restart: bool) -> None:
+            skip_register: bool, restart: bool, keep_backup: bool = False) -> None:
     source = source.resolve()
     destination = destination.expanduser().absolute()
     verify_app(source)
@@ -79,7 +79,7 @@ def install(source: pathlib.Path, destination: pathlib.Path, replace: bool, dry_
     if not destination.parent.is_dir():
         raise RuntimeError(f"Destination directory does not exist: {destination.parent}")
     if destination.exists() and not replace:
-        raise RuntimeError("Destination exists; pass --replace to keep a backup and replace it")
+        raise RuntimeError("Destination exists; pass --replace to replace it")
     if dry_run:
         print(f"Verified {source}")
         print(f"Would install to {destination}")
@@ -89,6 +89,7 @@ def install(source: pathlib.Path, destination: pathlib.Path, replace: bool, dry_
 
     staging_root = pathlib.Path(tempfile.mkdtemp(prefix=f".{destination.stem}.install-", dir=destination.parent))
     staged = staging_root / destination.name
+    previous = None
     backup = None
     try:
         shutil.copytree(source, staged, symlinks=True)
@@ -98,16 +99,26 @@ def install(source: pathlib.Path, destination: pathlib.Path, replace: bool, dry_
         elif running_pids(destination):
             raise RuntimeError(f"Quit {destination.name} before installing, or pass --restart to quit it after verification")
         if destination.exists() or destination.is_symlink():
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            backup = destination.parent / f".{destination.stem}.backup-{stamp}-{uuid.uuid4().hex[:8]}"
-            destination.rename(backup)
+            if keep_backup:
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                backup = destination.parent / f".{destination.stem}.backup-{stamp}-{uuid.uuid4().hex[:8]}"
+                destination.rename(backup)
+            else:
+                previous = staging_root / "previous"
+                destination.rename(previous)
         try:
             staged.rename(destination)
         except BaseException:
+            if previous is not None and previous.exists() and not destination.exists():
+                previous.rename(destination)
+                previous = None
             if backup is not None and backup.exists() and not destination.exists():
                 backup.rename(destination)
                 backup = None
             raise
+        if previous is not None:
+            shutil.rmtree(previous, ignore_errors=True)
+            previous = None
         if not skip_register:
             try:
                 subprocess.check_call([LSREGISTER, "-f", str(destination)])
@@ -244,7 +255,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", nargs="?", type=pathlib.Path, default=ROOT / "dist/release" / APP_NAME)
     parser.add_argument("--destination", type=pathlib.Path, default=pathlib.Path("/Applications") / APP_NAME)
-    parser.add_argument("--replace", action="store_true", help="Replace an existing app and retain a backup")
+    parser.add_argument("--replace", action="store_true", help="Replace an existing app without retaining a backup")
+    parser.add_argument("--keep-backup", action="store_true", help="With --replace, keep the previous app next to the destination")
     parser.add_argument("--dry-run", action="store_true", help="Verify without changing the destination")
     parser.add_argument("--skip-register", action="store_true", help="Do not update LaunchServices")
     parser.add_argument("--build", action="store_true", help="Build and sign a fresh bundle before installing")
@@ -293,7 +305,8 @@ def main() -> int:
                     print(f"Cached verified {config} bundle {source}", flush=True)
                 else:
                     source = fresh
-        install(source, args.destination, args.replace, args.dry_run, args.skip_register, args.restart)
+        install(source, args.destination, args.replace, args.dry_run, args.skip_register, args.restart,
+                keep_backup=args.keep_backup)
     except (OSError, RuntimeError, plistlib.InvalidFileException, subprocess.CalledProcessError) as error:
         print(f"Install failed: {error}", file=sys.stderr)
         return 1

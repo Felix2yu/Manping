@@ -417,6 +417,7 @@ struct MediaRow: View {
   var meta: String? = nil
   var duration: String? = nil
   var thumbWidth: CGFloat = 112
+  var memberOnly = false
   @Environment(\.colorScheme) private var scheme
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
@@ -425,6 +426,7 @@ struct MediaRow: View {
         .overlay(alignment: .bottomTrailing) { if let duration { MediaBadge(text: duration).padding(4) } }
       VStack(alignment: .leading, spacing: 4) {
         Text(title).font(Theme.Font.body).lineLimit(2).multilineTextAlignment(.leading)
+        if memberOnly { MemberOnlyBadge() }
         if let subtitle { Text(subtitle).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)).lineLimit(1) }
         if let meta { Text(meta).font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme)).lineLimit(1) }
       }.frame(maxWidth: .infinity, alignment: .leading)

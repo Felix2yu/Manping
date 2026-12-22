@@ -147,6 +147,21 @@ class InstallOrderTests(unittest.TestCase):
             self.assertEqual([event[0] for event in events], ["verify", "verify", "quit"])
             self.assertEqual(events[1][1].parent.parent, destination.parent)
             self.assertEqual((destination / "marker").read_text(), "new")
+            self.assertFalse(list(root.glob(".Target.backup-*")))
+
+    def test_replace_can_opt_in_to_keeping_a_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / "Source.app"
+            destination = root / "Target.app"
+            source.mkdir()
+            destination.mkdir()
+            (source / "marker").write_text("new")
+            (destination / "marker").write_text("old")
+            with mock.patch.object(installer, "verify_app"):
+                installer.install(source, destination, replace=True, dry_run=False,
+                                  skip_register=True, restart=False, keep_backup=True)
+            self.assertEqual((destination / "marker").read_text(), "new")
             backups = list(root.glob(".Target.backup-*"))
             self.assertEqual(len(backups), 1)
             self.assertEqual((backups[0] / "marker").read_text(), "old")

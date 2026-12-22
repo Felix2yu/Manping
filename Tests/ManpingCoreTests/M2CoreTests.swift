@@ -252,6 +252,52 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(selected.video.recommendationReason, details.video.recommendationReason)
     XCTAssertEqual(selected.parts, details.parts)
   }
+  func testMemberOnlyFlagsFromRightsAndBadgesWithoutFlaggingOrdinaryVideos() throws {
+    let ordinary = try Video.parse(try m2Object(#"{"aid":1,"title":"普通","rights":{"elec":1,"pay":0,"ugc_pay":0,"arc_pay":0},"is_upower_exclusive":false}"#))
+    XCTAssertFalse(ordinary.isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":2,"title":"付费","rights":{"pay":1}}"#)).isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":3,"title":"付费","rights":{"ugc_pay":1}}"#)).isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":4,"title":"付费","rights":{"arc_pay":1}}"#)).isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":5,"title":"充电","is_upower_exclusive":true}"#)).isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":6,"title":"会员","is_chargeable_season":1}"#)).isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":7,"title":"搜索","is_pay":1}"#)).isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":8,"title":"搜索","badgepay":"pay"}"#)).isMemberOnly)
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":9,"title":"搜索","is_charge_video":1}"#)).isMemberOnly)
+    // 空间投稿接口（arc/search 的 vlist）用 is_charging_arc 标记充电/会员专属稿件。
+    XCTAssertTrue(try Video.parse(try m2Object(#"{"aid":10,"title":"空间","is_charging_arc":true}"#)).isMemberOnly)
+    XCTAssertFalse(try Video.parse(try m2Object(#"{"aid":11,"title":"空间","is_charging_arc":false,"rights":{"elec":1}}"#)).isMemberOnly)
+    let legacy = try JSONDecoder().decode(Video.self, from: Data(#"{"bvid":"BV1fixture01","title":"Legacy","author":"Owner","duration":90,"views":100}"#.utf8))
+    XCTAssertFalse(legacy.isMemberOnly)
+    let marked = try Video.parse(try m2Object(#"{"aid":10,"title":"会员","rights":{"pay":1}}"#))
+    XCTAssertTrue(marked.isMemberOnly)
+    XCTAssertEqual(try JSONDecoder().decode(Video.self, from: JSONEncoder().encode(marked)), marked)
+  }
+  func testAppVideoParsesMemberOnlyCornerMark() throws {
+    let marked = try BiliService.appVideo(try m2Object(#"{"param":"123","title":"A","corner_mark_style":{"text":"会员专享"}}"#))
+    XCTAssertTrue(marked.isMemberOnly)
+    let left = try BiliService.appVideo(try m2Object(#"{"param":"123","title":"A","left_corner_mark_style":{"text":"充电专属"}}"#))
+    XCTAssertTrue(left.isMemberOnly)
+    let ordinary = try BiliService.appVideo(try m2Object(#"{"param":"123","title":"A","corner_mark_style":{"text":"热门"},"rcmd_reason_style":{"text":"6万点赞"}}"#))
+    XCTAssertFalse(ordinary.isMemberOnly)
+  }
+  func testVideoDetailsPropagatesMemberOnlyFromViewAndPartBadge() throws {
+    let payload = try m2Object(#"{"View":{"aid":123,"title":"Series","cid":456,"owner":{"mid":789,"name":"Owner"},"stat":{},"rights":{"pay":1},"pages":[{"cid":456,"page":1,"part":"First","duration":90,"badge":"会员"}]}}"#)
+    let details = try VideoDetails.parse(payload)
+    XCTAssertTrue(details.video.isMemberOnly)
+    XCTAssertTrue(details.selectingPart(cid: 456).video.isMemberOnly)
+    let partOnly = try VideoDetails.parse(try m2Object(#"{"View":{"aid":124,"title":"Series","cid":457,"owner":{"mid":789,"name":"Owner"},"stat":{},"pages":[{"cid":457,"page":1,"part":"First","duration":90,"badge":"会员"}]}}"#))
+    XCTAssertTrue(partOnly.video.isMemberOnly)
+  }
+  func testAccountMembershipReadsNavVIPStatusAndExpiry() {
+    let now = Date(timeIntervalSince1970: 2_000)
+    XCTAssertEqual(BiliService.accountMembership(fromNav: [:], now: now), .unknown)
+    XCTAssertEqual(
+      BiliService.accountMembership(fromNav: ["vip": ["status": 1, "due_date": 3_000]], now: now), .active)
+    XCTAssertEqual(
+      BiliService.accountMembership(fromNav: ["vip": ["status": 1, "due_date": 1_000]], now: now), .inactive)
+    XCTAssertEqual(
+      BiliService.accountMembership(fromNav: ["vip": ["status": 0, "due_date": 0]], now: now), .inactive)
+  }
   func testVideoStateRPCUsesExactViewRequestAndAuthenticatedReqUser() async throws {
     let http = M2Transport([])
     let service = try await m2Service(http)

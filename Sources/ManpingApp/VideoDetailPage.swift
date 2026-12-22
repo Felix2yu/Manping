@@ -805,7 +805,11 @@ struct VideoDetailPage: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(part.title).font(Theme.Font.body).lineLimit(2)
         if let badge = part.badge, !badge.isEmpty {
-          Text(badge).font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme))
+          if Video.badgeMentionsMemberOnly(badge) {
+            MemberOnlyBadge()
+          } else {
+            Text(badge).font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme))
+          }
         }
         Spacer(minLength: 0)
         if part.likeCount != nil || part.coinCount != nil { partStatistics(part) }
@@ -836,7 +840,8 @@ struct VideoDetailPage: View {
         .foregroundStyle(Theme.tertiaryText(scheme)).padding(.horizontal, 6)
       ForEach(model.playbackQueue.items) { item in
         Button { model.playQueueVideo(item) } label: {
-          MediaRow(cover: item.cover, title: item.title, subtitle: item.author)
+          MediaRow(cover: item.cover, title: item.title, subtitle: item.author,
+            memberOnly: item.isMemberOnly)
         }.buttonStyle(SidebarRowStyle(selected: model.playbackQueue.current?.id == item.id))
       }
     }
@@ -850,7 +855,8 @@ struct VideoDetailPage: View {
           Button {
             model.open(episode)
           } label: {
-            MediaRow(cover: episode.cover, title: episode.title, subtitle: episode.author, thumbWidth: 96)
+            MediaRow(cover: episode.cover, title: episode.title, subtitle: episode.author,
+              thumbWidth: 96, memberOnly: episode.isMemberOnly)
           }.buttonStyle(SidebarRowStyle(selected: details.matches(episode)))
         }
       }
@@ -873,7 +879,8 @@ struct VideoDetailPage: View {
           model.open(item)
         } label: {
           MediaRow(cover: item.cover, title: item.title, subtitle: item.author, meta: "\(count(item.views)) 播放",
-            duration: item.duration > 0 ? clock(Double(item.duration)) : nil)
+            duration: item.duration > 0 ? clock(Double(item.duration)) : nil,
+            memberOnly: item.isMemberOnly)
         }.buttonStyle(SidebarRowStyle())
           .contextMenu {
             VideoContextMenu(video: item, filterRecommendation: { kind in

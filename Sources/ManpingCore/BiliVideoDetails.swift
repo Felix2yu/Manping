@@ -127,7 +127,8 @@ extension VideoDetails {
       bvid: video.bvid, title: video.title, cover: video.cover, author: video.author,
       duration: part.duration, views: video.views, cid: cid, description: video.description,
       aid: video.aid, authorID: video.authorID, avatar: video.avatar,
-      publishedAt: video.publishedAt, subtitle: video.subtitle, recommendationReason: video.recommendationReason)
+      publishedAt: video.publishedAt, subtitle: video.subtitle, recommendationReason: video.recommendationReason,
+      isMemberOnly: video.isMemberOnly)
     return VideoDetails(
       video: selected, parts: parts, collections: collections, tags: tags, related: related,
       stats: stats, uploader: uploader, tagsAvailable: tagsAvailable,
@@ -145,7 +146,10 @@ extension VideoDetails {
     else {
       throw BiliError.invalidResponse("Missing video detail core fields")
     }
-    let video = try Video.parse(view)
+    let video = try Video.parse(
+      view,
+      memberOnly: Video.memberOnly(in: view)
+        || pages.contains { Video.badgeMentionsMemberOnly($0["badge"] as? String) })
     let parts = try pages.map { page -> VideoPart in
       guard let cid = JSONValue.int64(page["cid"]), cid > 0,
         let number = page["page"] as? Int, number > 0,

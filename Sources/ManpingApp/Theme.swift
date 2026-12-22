@@ -701,6 +701,21 @@ struct MediaBadge: View {
   }
 }
 
+/// 会员专享标识：封面右上角的实心 `highlight` 胶囊，深色文字在明暗封面上都保持可读。
+struct MemberOnlyBadge: View {
+  var body: some View {
+    Text("会员专享")
+      .font(Theme.Font.caption2.weight(.bold))
+      .foregroundStyle(Theme.onHighlight)
+      .lineLimit(1)
+      .fixedSize()
+      .padding(.horizontal, 7)
+      .frame(height: 18)
+      .background(Theme.highlight, in: Capsule())
+      .accessibilityLabel("会员专享")
+  }
+}
+
 /// Recommendation reason on artwork: white 18% capsule with a white 28% hairline.
 struct RecommendBadge: View {
   let text: String

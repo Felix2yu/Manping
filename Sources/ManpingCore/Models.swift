@@ -27,13 +27,16 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
   public let partitionName: String?
   public let subpartitionID: Int?
   public let subpartitionName: String?
+  /// 会员 / 付费 / 充电专属等需要特定权益才能观看的内容；普通视频保持 false。
+  public let isMemberOnly: Bool
   public init(
     bvid: String, title: String, cover: URL? = nil, author: String = "", duration: Int = 0,
     views: Int = 0, cid: Int64? = nil, description: String? = nil,
     aid: Int64? = nil, authorID: Int64? = nil, avatar: URL? = nil,
     publishedAt: Int64? = nil, subtitle: String? = nil, recommendationReason: String? = nil,
     viewsText: String? = nil, partitionID: Int? = nil, partitionName: String? = nil,
-    subpartitionID: Int? = nil, subpartitionName: String? = nil
+    subpartitionID: Int? = nil, subpartitionName: String? = nil,
+    isMemberOnly: Bool = false
   ) {
     self.aid = aid
     self.authorID = authorID
@@ -54,8 +57,81 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
     self.partitionName = partitionName
     self.subpartitionID = subpartitionID
     self.subpartitionName = subpartitionName
+    self.isMemberOnly = isMemberOnly
+  }
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    bvid = try values.decode(String.self, forKey: .bvid)
+    aid = try values.decodeIfPresent(Int64.self, forKey: .aid)
+    authorID = try values.decodeIfPresent(Int64.self, forKey: .authorID)
+    avatar = try values.decodeIfPresent(URL.self, forKey: .avatar)
+    title = try values.decode(String.self, forKey: .title)
+    cover = try values.decodeIfPresent(URL.self, forKey: .cover)
+    author = try values.decode(String.self, forKey: .author)
+    duration = try values.decode(Int.self, forKey: .duration)
+    views = try values.decode(Int.self, forKey: .views)
+    cid = try values.decodeIfPresent(Int64.self, forKey: .cid)
+    description = try values.decodeIfPresent(String.self, forKey: .description)
+    publishedAt = try values.decodeIfPresent(Int64.self, forKey: .publishedAt)
+    subtitle = try values.decodeIfPresent(String.self, forKey: .subtitle)
+    recommendationReason = try values.decodeIfPresent(String.self, forKey: .recommendationReason)
+    viewsText = try values.decodeIfPresent(String.self, forKey: .viewsText)
+    partitionID = try values.decodeIfPresent(Int.self, forKey: .partitionID)
+    partitionName = try values.decodeIfPresent(String.self, forKey: .partitionName)
+    subpartitionID = try values.decodeIfPresent(Int.self, forKey: .subpartitionID)
+    subpartitionName = try values.decodeIfPresent(String.self, forKey: .subpartitionName)
+    // 旧缓存没有该字段，缺省按普通视频处理，保证已有数据仍可解码。
+    isMemberOnly = try values.decodeIfPresent(Bool.self, forKey: .isMemberOnly) ?? false
+  }
+  enum CodingKeys: String, CodingKey {
+    case bvid, aid, authorID, avatar, title, cover, author, duration, views, cid, description
+    case publishedAt, subtitle, recommendationReason, viewsText
+    case partitionID, partitionName, subpartitionID, subpartitionName, isMemberOnly
+  }
+  /// 归一化各接口的会员专享 / 付费专享标记：只认明确的观看权限限制字段与角标文案，
+  /// 不把仅表示「UP 主接受充电」的 `rights.elec` 当作专享。
+  public static func memberOnly(in object: [String: Any]) -> Bool {
+    if let rights = object["rights"] as? [String: Any] {
+      for key in ["pay", "ugc_pay", "arc_pay"] where memberOnlyFlag(rights[key]) { return true }
+    }
+    for key in [
+      "is_upower_exclusive", "is_chargeable_season", "is_pay", "is_charge_video", "is_charging_arc",
+    ] {
+      if memberOnlyFlag(object[key]) { return true }
+    }
+    for key in [
+      "badge", "badge_v2", "badgepay", "corner_mark_style", "left_corner_mark_style",
+      "left_cover_badge_style", "right_cover_badge_style", "cover_badge", "cover_badge2",
+    ] {
+      let value = object[key]
+      if memberOnlyFlag(value) || badgeMentionsMemberOnly(badgeText(value)) { return true }
+    }
+    return false
+  }
+  /// 解析布尔 / 数字 / 文案式标记；字符串 "pay" / "vip" 等同样视为专享标记。
+  public static func memberOnlyFlag(_ value: Any?) -> Bool {
+    if let number = value as? NSNumber { return number.int64Value != 0 }
+    guard let text = value as? String else { return false }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !trimmed.isEmpty else { return false }
+    if let number = Int64(trimmed) { return number != 0 }
+    if ["true", "pay", "paid", "vip", "member"].contains(trimmed) { return true }
+    return badgeMentionsMemberOnly(text)
+  }
+  public static func badgeText(_ value: Any?) -> String? {
+    if let text = value as? String { return text }
+    if let object = value as? [String: Any] { return object["text"] as? String }
+    return nil
+  }
+  public static func badgeMentionsMemberOnly(_ text: String?) -> Bool {
+    guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty
+    else { return false }
+    return ["会员", "付费", "充电专属", "充电专享"].contains { raw.contains($0) }
   }
   public static func parse(_ object: [String: Any]) throws -> Video {
+    try parse(object, memberOnly: nil)
+  }
+  static func parse(_ object: [String: Any], memberOnly override: Bool?) throws -> Video {
     let bvid = object["bvid"] as? String ?? ""
     let aid = JSONValue.int64(object["aid"])
     guard !bvid.isEmpty || (aid ?? 0) > 0, let title = object["title"] as? String
@@ -83,7 +159,8 @@ public struct Video: Codable, Identifiable, Equatable, Sendable {
         ?? (object["rcmd_reason_style"] as? [String: Any])?["text"] as? String
         ?? object["rcmd_reason"] as? String,
       partitionID: partition.id, partitionName: partition.name,
-      subpartitionID: partition.secondaryID, subpartitionName: partition.secondaryName)
+      subpartitionID: partition.secondaryID, subpartitionName: partition.secondaryName,
+      isMemberOnly: override ?? Self.memberOnly(in: object))
   }
 
   static func partitionMetadata(

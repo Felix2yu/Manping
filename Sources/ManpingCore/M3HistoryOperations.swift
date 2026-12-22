@@ -42,7 +42,8 @@ public struct ContinueWatchingItem: Identifiable, Sendable, Equatable {
         author: card.author?.name ?? "", duration: Int(card.duration), views: Int(card.views),
         cid: card.cid, aid: card.aid, authorID: card.author?.mid, avatar: card.author?.avatar,
         publishedAt: card.publishedAt,
-        subtitle: "看到 \(String(format: "%02d:%02d", seconds / 60, seconds % 60))")
+        subtitle: "看到 \(String(format: "%02d:%02d", seconds / 60, seconds % 60))",
+        isMemberOnly: card.isMemberOnly)
       entries.append(Self(video: video, progress: progress, duration: card.duration, viewedAt: item.viewedAt))
     }
     entries.sort { lhs, rhs in

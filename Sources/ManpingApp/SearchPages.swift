@@ -82,6 +82,11 @@ struct LibraryEntryCard: View {
       Button(action: action) {
         VStack(alignment: .leading, spacing: Theme.cardTitleGap) {
           VideoCoverImage(url: entry.cover)
+            .overlay(alignment: .topTrailing) {
+              if case .video(let video) = entry.destination, video.isMemberOnly {
+                MemberOnlyBadge().padding(8)
+              }
+            }
           Text(entry.title).font(Theme.Font.headline).lineLimit(2, reservesSpace: true)
             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .topLeading)
         }.contentShape(Rectangle())

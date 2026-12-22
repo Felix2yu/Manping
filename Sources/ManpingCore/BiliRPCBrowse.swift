@@ -42,6 +42,7 @@ public struct RPCBrowseSource: Sendable {
       aid: card.aid, authorID: card.author?.mid, avatar: card.author?.avatar,
       publishedAt: card.publishedAt, subtitle: card.subtitle, recommendationReason: card.recommendationReason,
       partitionID: card.partitionID, partitionName: card.partitionName,
-      subpartitionID: card.subpartitionID, subpartitionName: card.subpartitionName)
+      subpartitionID: card.subpartitionID, subpartitionName: card.subpartitionName,
+      isMemberOnly: card.isMemberOnly)
   }
 }

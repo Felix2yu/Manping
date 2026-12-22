@@ -1,18 +1,34 @@
 import Foundation
 import ManpingCore
 
-/// The tab an UP主 page opens on, remembered per user across launches.
+/// The tab an UP主 page opens on, remembered per user across launches;
+/// a page without its own record falls back to the most recent tab.
 @MainActor enum SpacePageMemory {
   static let tabs = ["主页", "投稿", "合集和系列", "动态"]
+  static let defaultTab = "主页"
+  private static let lastKey = "space.selectedTab.last"
 
-  static func read(mid: Int64) -> String? {
-    guard let tab = PerformanceEnvironment.defaults.string(forKey: key(mid)), tabs.contains(tab) else { return nil }
-    return tab
+  static func initial(mid: Int64, defaults: any PreferencesStore = PerformanceEnvironment.defaults) -> String {
+    read(mid: mid, defaults: defaults) ?? lastTab(defaults: defaults) ?? defaultTab
   }
 
-  static func save(_ tab: String, mid: Int64) {
+  static func read(mid: Int64, defaults: any PreferencesStore = PerformanceEnvironment.defaults) -> String? {
+    valid(defaults.string(forKey: key(mid)))
+  }
+
+  static func lastTab(defaults: any PreferencesStore = PerformanceEnvironment.defaults) -> String? {
+    valid(defaults.string(forKey: lastKey))
+  }
+
+  static func save(_ tab: String, mid: Int64, defaults: any PreferencesStore = PerformanceEnvironment.defaults) {
     guard tabs.contains(tab) else { return }
-    PerformanceEnvironment.defaults.set(tab, forKey: key(mid))
+    defaults.set(tab, forKey: key(mid))
+    defaults.set(tab, forKey: lastKey)
+  }
+
+  private static func valid(_ tab: String?) -> String? {
+    guard let tab, tabs.contains(tab) else { return nil }
+    return tab
   }
 
   private static func key(_ mid: Int64) -> String { "space.selectedTab.\(mid)" }
