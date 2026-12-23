@@ -461,6 +461,10 @@ import WebKit
   @Published var accountAvatar: URL?
   /// Account level (0–6) for the sidebar account row; nil until the profile loads.
   @Published var accountLevel: Int?
+  /// 当前账号的大会员资格；`.inactive` 时点击会员专享视频先给出说明，不直接进入播放页报错。
+  @Published private(set) var accountMembership: AccountMembership = .unknown
+  /// 因账号暂无会员权限而暂未打开的视频，驱动「会员专享视频」说明弹窗。
+  @Published var memberOnlyPrompt: Video?
   @Published private(set) var accountMID: Int64? {
     didSet {
       if oldValue != accountMID {
@@ -1257,6 +1261,7 @@ import WebKit
       account = "满屏体验官"
       accountAvatar = URL(string: "https://fixture.invalid/avatar/1")
       accountLevel = 6
+      accountMembership = .active
       accountMID = M3Fixture.owner
       #if DEBUG
         let fixtureHistory = WatchHistoryStore(cacheURL: nil, outboxURL: nil)
@@ -1324,6 +1329,9 @@ import WebKit
           anonymousLoadFailure = nil
           retryVideoForIdentity(launch)
         }
+      } else {
+        // 明确未登录：列表照常显示会员专享标识，点击时先说明登录要求。
+        accountMembership = .inactive
       }
     } catch {
       if authCallbacks.accepts(generation) { self.error = "无法读取本机保存的登录信息，请重新扫码登录" }
@@ -1657,6 +1665,7 @@ import WebKit
     // A click that only activates a background window must not also start the video under the
     // pointer. See ActivationClickGate; keyboard, context-menu and automatic opens are unaffected.
     guard allowPlaybackFromClick() else { return }
+    guard !presentMemberOnlyPromptIfNeeded(video) else { return }
     let placement = mode.map { OpenPlacement(mode: $0) } ?? defaultOpenPlacement
     startVideo(video, preservingQueue: false, part: part, startAt: startAt, useHistory: useHistory,
       detachedFromStart: placement.mode == .detached)
@@ -2018,11 +2027,29 @@ import WebKit
     return Double(record.progress)
   }
 
+  /// 已知当前账号没有大会员资格时，会员专享视频先给出明确说明，不进入播放页再报无权限错误。
+  @discardableResult
+  private func presentMemberOnlyPromptIfNeeded(_ video: Video) -> Bool {
+    guard video.isMemberOnly, accountMembership == .inactive else { return false }
+    memberOnlyPrompt = video
+    return true
+  }
+  /// 会员专享视频的播放权限错误换成可执行的说明，其余错误保持原样。
+  private func playbackErrorText(_ error: Error, fallback video: Video) -> String {
+    let message = error.localizedDescription
+    let memberOnly = video.isMemberOnly || videoDetails?.video.isMemberOnly == true
+    guard memberOnly,
+      ["会员", "大会员", "专享", "付费", "充电", "权限", "购买", "登录"].contains(where: message.contains)
+    else { return message }
+    return "该视频为会员专享，当前账号没有播放权限。请登录大会员账号或确认会员未过期后再试。"
+  }
+  @discardableResult
   private func startVideo(
     _ video: Video, preservingQueue: Bool, identityRetry: Bool = false,
     initiallyPaused: Bool = false, part: Int? = nil, startAt: Double = 0, useHistory: Bool = false,
     detachedFromStart: Bool = false
-  ) {
+  ) -> Bool {
+    if !identityRetry, presentMemberOnlyPromptIfNeeded(video) { return false }
     let requestedStart = startAt.isFinite ? max(0, startAt) : 0
     currentUsesHistory = useHistory
     currentStartAt =
@@ -2162,12 +2189,13 @@ import WebKit
         }
       } catch {
         if (try? await checkCurrentLoad(loadGeneration, expected: expected)) != nil {
-          self.error = error.localizedDescription
+          self.error = self.playbackErrorText(error, fallback: video)
           // An anonymous launch load may fail only for lack of the account still being restored.
           if expected == nil, !identityRetry { anonymousLoadFailure = loadGeneration }
         }
       }
     }
+    return true
   }
   /// A video that finished loading under the previous identity (for example anonymously, while
   /// credentials were still being read) re-reads its streams; when the new identity unlocks a
@@ -2428,8 +2456,7 @@ import WebKit
     cancelCuratedPlaylist()
     playbackQueue = queue
     queueLoadIdentity = handoff.identity
-    if let first = queue.current {
-      startVideo(first, preservingQueue: true)
+    if let first = queue.current, startVideo(first, preservingQueue: true) {
       pendingOpenMode = defaultOpenPlacement
       playbackNotice = handoff.notice
     }
@@ -2530,6 +2557,7 @@ import WebKit
           accountMID = nil
           accountAvatar = nil
           accountLevel = nil
+          accountMembership = displaySnapshot.state == .needsLogin ? .inactive : .unknown
           unreadMessageCount = 0
           DanmakuShieldSync.shared.configure(service: service, mid: nil)
           // Opening the login sheet bumps the identity without changing the account; show it again.
@@ -3243,17 +3271,23 @@ import WebKit
     accountMID = initialWebMID
     accountAvatar = nil
     accountLevel = nil
+    accountMembership = .unknown
+    memberOnlyPrompt = nil
     do {
       let mid = initial.token?.mid
       let profile: LibraryUser?
       let name: String
+      let membership: AccountMembership
       if let mid {
         let fetched = try await service.libraryProfile(mid: mid)
         profile = fetched
         name = fetched.name
+        membership = fetched.isVIP ? .active : .inactive
       } else {
         profile = nil
-        name = try await service.accountName()
+        let nav = try await service.accountNav()
+        name = nav.name
+        membership = nav.membership
       }
       // Web-only sign-in has no app token mid; the shield list still belongs to the Web
       // account. Read it before the final identity check so nothing awaits after it.
@@ -3270,6 +3304,7 @@ import WebKit
       }
       accountAvatar = profile?.avatar
       accountLevel = profile?.level
+      accountMembership = membership
       if dismissLogin { showingLogin = false }
       configureNotifications()
     } catch is CancellationError {} catch {
@@ -3284,6 +3319,8 @@ import WebKit
     account = "登录"
     accountAvatar = nil
     accountLevel = nil
+    accountMembership = .inactive
+    memberOnlyPrompt = nil
     accountMID = nil
     DanmakuShieldSync.shared.configure(service: service, mid: nil)
     notifications.stop()

@@ -18,8 +18,24 @@ struct PlaybackSubtitleItems: View {
       Toggle(track.title, isOn: Binding(get: { features.selectedTrackID == track.id }, set: { if $0 { features.selectSubtitle(track, player: player) } }))
     }
     Divider()
+    Menu {
+      Button("字幕延后 0.1 秒") { player.setSubtitleDelay(player.subtitleDelay + 0.1) }
+      Button("字幕提前 0.1 秒") { player.setSubtitleDelay(player.subtitleDelay - 0.1) }
+      Divider()
+      Button("重置字幕延迟") { player.resetSubtitleDelay() }
+    } label: {
+      Label(Self.delayLabel(player.subtitleDelay), systemImage: "clock.arrow.circlepath")
+    }
+    Divider()
     Button("导入本地字幕…") { Task { await features.importLocalSubtitle(player: player) } }
     if let note = Self.emptyNote(features: features, visible: visible) { Text(note) }
+  }
+  private static func delayLabel(_ seconds: Double) -> String {
+    let value = MpvRuntimePlan.subtitleDelay(seconds) ?? 0
+    if value == 0 { return "字幕延迟 · 无偏移" }
+    return value > 0
+      ? String(format: "字幕延迟 · 延后 %.1f 秒", value)
+      : String(format: "字幕延迟 · 提前 %.1f 秒", -value)
   }
   /// What the list says when it has no track to offer (shared with 播放 › 字幕 in the menu bar).
   @MainActor static func emptyNote(features: PlaybackFeaturesModel, visible: [DownloadSubtitleTrack]) -> String? {

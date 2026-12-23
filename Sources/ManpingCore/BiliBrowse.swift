@@ -152,7 +152,8 @@ extension BiliService {
         ?? item["rcmd_reason"] as? String,
       viewsText: viewsText.flatMap { $0.isEmpty ? nil : $0 },
       partitionID: partition.id, partitionName: partition.name,
-      subpartitionID: partition.secondaryID, subpartitionName: partition.secondaryName)
+      subpartitionID: partition.secondaryID, subpartitionName: partition.secondaryName,
+      isMemberOnly: Video.memberOnly(in: item) || Video.memberOnly(in: args))
   }
 
   // Matches BiliKernel's ToCountNumber units; these are approximate API display counts.

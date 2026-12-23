@@ -40,10 +40,14 @@ public actor LibraryRPCService {
     let items = try reply.archives.map { item -> LibraryEntry in
       let arc = item.archive
       guard arc.aid > 0, !arc.title.isEmpty else { throw BiliRPCError.invalidPayload("space.archive") }
+      let rights = arc.rights
+      let memberOnly = rights.pay != 0 || rights.ugcPay != 0 || rights.arcPay != 0
+        || item.badges.contains { Video.badgeMentionsMemberOnly($0) }
       return .video(Video(bvid: "", title: arc.title, cover: JSONValue.url(arc.pic),
         author: arc.author.name, duration: Int(arc.duration), views: Int(arc.stat.view),
         cid: arc.firstCid > 0 ? arc.firstCid : nil, description: arc.desc,
-        aid: arc.aid, authorID: arc.author.mid, avatar: JSONValue.url(arc.author.face)))
+        aid: arc.aid, authorID: arc.author.mid, avatar: JSONValue.url(arc.author.face),
+        isMemberOnly: memberOnly))
     }
     return LibraryPage(items: items, hasMore: Int64((page - 1) * 20 + items.count) < reply.total,
                        total: Int(reply.total))
@@ -107,7 +111,8 @@ extension LibraryEntry {
       author: card.author?.name ?? "", duration: Int(card.duration), views: Int(card.views),
       cid: card.cid > 0 ? card.cid : nil, aid: card.aid > 0 ? card.aid : nil,
       authorID: card.author?.mid, avatar: card.author?.avatar, publishedAt: card.publishedAt,
-      subtitle: card.subtitle, recommendationReason: card.recommendationReason))
+      subtitle: card.subtitle, recommendationReason: card.recommendationReason,
+      isMemberOnly: card.isMemberOnly))
   }
   public static func history(_ item: RPCHistoryItem) -> Self {
     if case .video(let card, let progress) = item.content {

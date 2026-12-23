@@ -51,6 +51,27 @@ private struct AppDialogs: ViewModifier {
       } message: {
         Text(model.error ?? "")
       }
+      .alert("会员专享视频", isPresented: Binding(get: { active && model.memberOnlyPrompt != nil }, set: { if !$0 { model.memberOnlyPrompt = nil } })) {
+        if let video = model.memberOnlyPrompt {
+          if !model.hasAccount {
+            Button("去登录") {
+              model.memberOnlyPrompt = nil
+              Task { @MainActor in model.showingLogin = true }
+            }
+          }
+          if let url = CardActions.webURL(video) {
+            Button("在浏览器中打开") {
+              model.memberOnlyPrompt = nil
+              model.openWebURL(url)
+            }
+          }
+        }
+        Button("取消", role: .cancel) { model.memberOnlyPrompt = nil }
+      } message: {
+        Text(model.hasAccount
+          ? "该视频为会员专享，当前账号未开通大会员或会员已过期。开通或续费后即可播放。"
+          : "该视频为会员专享，登录大会员账号后即可播放。")
+      }
       .alert("截图完成", isPresented: Binding(get: { active && model.screenshotNotice != nil }, set: { if !$0 { model.screenshotNotice = nil } })) {
         Button("好") { model.screenshotNotice = nil }
       } message: {

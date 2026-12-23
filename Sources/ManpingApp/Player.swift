@@ -106,11 +106,13 @@ enum MpvParkingBudget {
         var args: [UnsafePointer<CChar>?] = [UnsafePointer(stop), nil]
         _ = args.withUnsafeMutableBufferPointer { bili_mpv_command(reference.pointer, $0.baseAddress) }
         free(stop)
-        // Match a freshly created engine: no carried-over speed, shaders or subtitle choice.
+        // Match a freshly created engine: no carried-over speed, shaders, subtitle choice or offset.
         _ = bili_mpv_set(reference.pointer, "pause", "no")
         _ = bili_mpv_set(reference.pointer, "speed", "1")
         _ = bili_mpv_set(reference.pointer, "glsl-shaders", "")
+        _ = bili_mpv_set(reference.pointer, "af", "")
         _ = bili_mpv_set(reference.pointer, "sid", "auto")
+        _ = bili_mpv_set(reference.pointer, "sub-delay", "0")
       }
       let id = UUID()
       parked = Parked(engine: engine, signature: signature, id: id)
@@ -232,6 +234,9 @@ enum MpvParkingBudget {
   private var volumeBeforeMute: Double?
   var isMuted: Bool { volume == 0 }
   @Published var speed: Double = 1
+  /// Session-only subtitle offset. A new video resets it to zero, so a correction made for one
+  /// file never leaks into the next one.
+  @Published private(set) var subtitleDelay: Double = 0
   var status = "未加载"
   @Published var error: String?
   @Published var hardware = ""
@@ -283,6 +288,7 @@ enum MpvParkingBudget {
   /// The value the user just chose and until when poll samples that disagree are stale.
   private var userSpeed: (value: Double, until: Date)?
   private var userVolume: (value: Double, until: Date)?
+  private var userSubtitleDelay: (value: Double, until: Date)?
   private var external: M7ExternalMpv?
   /// Lanes are laid out for the current danmaku speed, including timelines assigned later.
   var timeline = DanmakuTimeline(comments: []) {
@@ -446,6 +452,10 @@ enum MpvParkingBudget {
           if self.paused != sample.paused { self.paused = sample.paused }
           if self.speed != sample.speed && !self.isStale(sample.speed, against: self.userSpeed) { self.speed = sample.speed }
           if self.volume != sample.volume && !self.isStale(sample.volume, against: self.userVolume) { self.volume = sample.volume }
+          if self.subtitleDelay != sample.subtitleDelay,
+            !self.isStale(sample.subtitleDelay, against: self.userSubtitleDelay) {
+            self.subtitleDelay = sample.subtitleDelay
+          }
           if self.chapters != sample.chapters { self.chapters = sample.chapters }
           if !sample.eof && !sample.idle && sample.duration > 0 { self.eofArmed = true }
           if sample.eof && self.eofArmed { self.eofReached = true }
@@ -713,6 +723,8 @@ enum MpvParkingBudget {
     let paused = paused || browsingSuspended
     if !browsingSuspended { playbackIntended = !paused; self.paused = paused }
     self.start()
+    // `sub-delay` is file-local state in mpv; start every video from a known zero offset.
+    resetSubtitleDelay()
     if let engine { bili_mpv_pause_intent(engine, paused ? 1 : 0) }
     generation += 1
     terminalFailure = false
@@ -931,8 +943,9 @@ enum MpvParkingBudget {
     }
   }
   private func applyRuntime(previous: MacSettings?) {
-    let old = previous.map { Dictionary(uniqueKeysWithValues: MpvRuntimePlan.properties($0)) }
-    for (name, value) in MpvRuntimePlan.properties(runtimeSettings) where old?[name] != value {
+    let live = !tracksDuration
+    let old = previous.map { Dictionary(uniqueKeysWithValues: MpvRuntimePlan.properties($0, live: live)) }
+    for (name, value) in MpvRuntimePlan.properties(runtimeSettings, live: live) where old?[name] != value {
       set(name, value)
     }
     // Profiles override different option sets; a fresh engine prevents a
@@ -995,6 +1008,19 @@ enum MpvParkingBudget {
       var pointers: [UnsafePointer<CChar>?] = copies.map { UnsafePointer<CChar>($0) } + [nil]
       _ = pointers.withUnsafeMutableBufferPointer { bili_mpv_command(handle, $0.baseAddress) }
     }
+  }
+  /// User-initiated subtitle offset: applied through the same property path for the embedded
+  /// engine and external mpv, with a short stale-sample guard for the IPC callback.
+  func setSubtitleDelay(_ seconds: Double) {
+    guard let value = MpvRuntimePlan.subtitleDelay(seconds) else { return }
+    subtitleDelay = value
+    userSubtitleDelay = (value, Date().addingTimeInterval(0.8))
+    set("sub-delay", String(value))
+  }
+  func resetSubtitleDelay() {
+    subtitleDelay = 0
+    userSubtitleDelay = (0, Date().addingTimeInterval(0.8))
+    set("sub-delay", "0")
   }
   /// User-initiated speed change: applied to mpv at once, and later poll samples that still
   /// carry the old value are ignored for a moment so the choice does not snap back.

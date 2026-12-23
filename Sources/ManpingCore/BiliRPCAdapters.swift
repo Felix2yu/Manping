@@ -89,7 +89,8 @@ enum BiliRPCAdapter {
           RPCVideoCard(
             aid: video.avid, bvid: video.bvid, cid: video.cid,
             title: video.title, cover: url(video.cover), author: user, duration: video.duration,
-            views: Int64(video.view), uri: video.uri))
+            views: Int64(video.view), uri: video.uri,
+            isMemberOnly: video.badge.contains { Video.badgeMentionsMemberOnly($0.text) }))
       }
     case .dynPgc(let episode):
       content = .episode(
@@ -168,7 +169,9 @@ enum BiliRPCAdapter {
               aid: item.kid, bvid: video.bvid, cid: video.cid,
               title: item.title, cover: url(video.cover),
               author: RPCUser(mid: video.mid, name: video.name, avatar: nil),
-              duration: video.duration, views: video.view, uri: item.uri), progress: video.progress)
+              duration: video.duration, views: video.view, uri: item.uri,
+              isMemberOnly: Video.badgeMentionsMemberOnly(video.badge)
+                || Video.badgeMentionsMemberOnly(video.badgeV2.text)), progress: video.progress)
         case .cardOgv(let episode):
           content = .episode(
             cover: url(episode.cover), progress: episode.progress, duration: episode.duration,
@@ -261,7 +264,9 @@ enum BiliRPCAdapter {
             subtitle: subtitle?.isEmpty == false ? subtitle : nil,
             recommendationReason: video.rcmdReasonStyle.text.isEmpty ? nil : video.rcmdReasonStyle.text,
             partitionID: partition.id, partitionName: partition.name,
-            subpartitionID: partition.secondaryID, subpartitionName: partition.secondaryName),
+            subpartitionID: partition.secondaryID, subpartitionName: partition.secondaryName,
+            isMemberOnly: Video.badgeMentionsMemberOnly(video.cornerMarkStyle.text)
+              || Video.badgeMentionsMemberOnly(video.leftCornerMarkStyle.text)),
           index: video.base.idx,
           durationLabel: video.coverRightText1)
       case .largeCoverV1(let v):

@@ -44,6 +44,10 @@ import XCTest
     XCTAssertNotEqual(
       VideoCard(video: video, action: {}),
       VideoCard(video: video, action: {}, dateText: "2025-10-09"))
+    // 会员专享标记参与视频相等性，数据补全后卡片不能复用旧的普通封面状态。
+    XCTAssertNotEqual(
+      VideoCard(video: video, action: {}),
+      VideoCard(video: Video(bvid: "BV1sample001", title: "视频", isMemberOnly: true), action: {}))
   }
 
   func testDynamicVideoUsesDescriptionWhenTitleIsMissing() throws {

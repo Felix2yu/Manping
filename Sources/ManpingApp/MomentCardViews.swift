@@ -29,7 +29,8 @@ private struct MomentVideoCover: View {
   var compact = false
   var body: some View {
     VideoCover(url: media.cover, duration: media.duration.map(Int.init),
-      viewsText: media.playText, bvid: media.bvid, watchedCompact: compact)
+      viewsText: media.playText, bvid: media.bvid, watchedCompact: compact,
+      memberOnly: media.isMemberOnly)
   }
 }
 
@@ -201,6 +202,7 @@ private enum MomentMedia {
   }
   /// PGC episodes have no bvid, so bili-history only tracks ordinary videos here.
   var bvid: String? { if case .video(let video) = self { return video.bvid }; return nil }
+  var isMemberOnly: Bool { if case .video(let video) = self { return video.isMemberOnly }; return false }
   var video: Video? { if case .video(let video) = self { return video }; return nil }
   @MainActor func open(model: AppModel) {
     switch self {

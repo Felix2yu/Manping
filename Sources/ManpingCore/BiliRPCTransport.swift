@@ -4,11 +4,26 @@ import GRPCNIOTransportHTTP2TransportServices
 import GRPCProtobuf
 import SwiftProtobuf
 
-public enum BiliRPCError: Error, Sendable, Equatable {
+public enum BiliRPCError: LocalizedError, Sendable, Equatable {
   case needsLogin, authenticationFailure, permissionDenied, unavailable, deadlineExceeded
   case serverStatus(Int)
   case invalidPayload(String)
   case invalidArgument, resourceLimit, shutdown
+
+  public var errorDescription: String? {
+    switch self {
+    case .needsLogin: return "需要登录账号。"
+    case .authenticationFailure: return "登录状态已失效，请重新登录。"
+    case .permissionDenied: return "当前账号没有权限执行此操作。"
+    case .unavailable: return "无法连接哔哩哔哩，请检查网络或代理后重试。"
+    case .deadlineExceeded: return "请求超时，请重试。"
+    case .serverStatus(let code): return "哔哩哔哩暂时无法响应（\(code)），请稍后重试。"
+    case .invalidPayload: return "服务器返回的数据无法解析。"
+    case .invalidArgument: return "请求参数无效。"
+    case .resourceLimit: return "请求过于频繁，请稍后重试。"
+    case .shutdown: return "连接已关闭。"
+    }
+  }
 
   static func sanitized(_ error: any Error) -> any Error {
     if error is CancellationError || Task.isCancelled { return CancellationError() }
