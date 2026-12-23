@@ -39,6 +39,8 @@ ALLOWED_EMAILS = re.compile(r'noreply|@example\.|\.invalid$|@users\.noreply\.git
 GITHUB_AUTHOR = re.compile(r'^(?:noreply@github\.com|[^@\s]+@users\.noreply\.github\.com)$', re.I)
 # "Chrome/131.0.0.0" and similar browser versions have the IPv4 shape.
 UA_VERSION = re.compile(r'(?:Chrome|Chromium|Safari|Version|Firefox|FxiOS|CriOS|Edg|OPR|AppleWebKit)/$', re.I)
+# URLs such as CDN image variants (".../abc.jpg@320w.webp") contain "@" but are not e-mail addresses.
+URL_PREFIX = re.compile(r'https?://\S*$', re.I)
 
 
 def looks_secret(key, value):
@@ -79,7 +81,8 @@ def scan_text(name, text, deny):
         for label, pattern in PATTERNS.items():
             for match in pattern.finditer(line):
                 value = match.group(0)
-                if label == 'e-mail' and (ALLOWED_EMAILS.search(value) or name.startswith(VERBATIM)):
+                if label == 'e-mail' and (ALLOWED_EMAILS.search(value) or name.startswith(VERBATIM)
+                                          or URL_PREFIX.search(line[:match.start()])):
                     continue
                 if label == 'cookie/token' and not looks_secret(match.group(1), match.group(2)):
                     continue
