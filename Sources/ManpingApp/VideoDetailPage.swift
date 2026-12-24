@@ -841,7 +841,7 @@ struct VideoDetailPage: View {
       ForEach(model.playbackQueue.items) { item in
         Button { model.playQueueVideo(item) } label: {
           MediaRow(cover: item.cover, title: item.title, subtitle: item.author,
-            memberOnly: item.isMemberOnly)
+            memberOnly: item.isMemberOnly, bvid: item.watchBVID)
         }.buttonStyle(SidebarRowStyle(selected: model.playbackQueue.current?.id == item.id))
       }
     }
@@ -880,7 +880,7 @@ struct VideoDetailPage: View {
         } label: {
           MediaRow(cover: item.cover, title: item.title, subtitle: item.author, meta: "\(count(item.views)) 播放",
             duration: item.duration > 0 ? clock(Double(item.duration)) : nil,
-            memberOnly: item.isMemberOnly)
+            memberOnly: item.isMemberOnly, bvid: item.watchBVID)
         }.buttonStyle(SidebarRowStyle())
           .contextMenu {
             VideoContextMenu(video: item, filterRecommendation: { kind in

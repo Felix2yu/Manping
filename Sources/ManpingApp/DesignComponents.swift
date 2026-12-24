@@ -423,14 +423,15 @@ struct MediaRow: View {
   @Environment(\.colorScheme) private var scheme
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
-      if let bvid, !bvid.isEmpty {
-        VideoCover(url: cover, bvid: bvid, watchedCompact: true)
-          .frame(width: thumbWidth, height: thumbWidth * 9 / 16)
-      } else {
-        CachedImage(url: cover).frame(width: thumbWidth, height: thumbWidth * 9 / 16)
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-          .overlay(alignment: .bottomTrailing) { if let duration { MediaBadge(text: duration).padding(4) } }
-      }
+      Group {
+        if let bvid, !bvid.isEmpty {
+          VideoCover(url: cover, bvid: bvid, watchedCompact: true)
+        } else {
+          CachedImage(url: cover)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+        }
+      }.frame(width: thumbWidth, height: thumbWidth * 9 / 16)
+        .overlay(alignment: .bottomTrailing) { if let duration { MediaBadge(text: duration).padding(4) } }
       VStack(alignment: .leading, spacing: 4) {
         Text(title).font(Theme.Font.body).lineLimit(2).multilineTextAlignment(.leading)
         if memberOnly { MemberOnlyBadge() }
