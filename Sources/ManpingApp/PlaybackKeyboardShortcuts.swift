@@ -146,7 +146,7 @@ enum PlaybackKeyboardInput {
 
   /// The editable region a click should keep: the field editor, widened to its enclosing field
   /// control (SwiftUI text fields wrap the editor in bezel padding the editor frame misses).
-  private static func clickKeepRegion(of editor: NSTextView) -> NSView {
+  @MainActor private static func clickKeepRegion(of editor: NSTextView) -> NSView {
     var view = editor.superview
     while let candidate = view {
       if candidate is NSTextField || String(describing: type(of: candidate)).contains("TextField") {

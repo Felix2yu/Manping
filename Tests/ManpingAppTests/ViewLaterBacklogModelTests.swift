@@ -263,7 +263,6 @@ private actor BacklogHTTP {
   }
 
   func testSyncSkippedMessageIsShownAsNotice() async {
-    let http = BacklogHTTP()
     let model = ViewLaterBacklogModel(service: ClientHistoryService(
       baseURL: "https://archive.fixture", token: "",
       transport: { request in

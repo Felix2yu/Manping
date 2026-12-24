@@ -593,7 +593,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     await transport.waitForRequests(1)
     pending.cancel()
     await transport.release()
-    await pending.value
+    _ = await pending.value
     await m2WaitUntil { model.following == false && !model.stateLoading }
     XCTAssertEqual(model.liked, false); XCTAssertNil(model.message); XCTAssertFalse(model.busy)
     await gate.releaseOld()
@@ -614,7 +614,7 @@ final class M2CoreTests: XCTestCase, @unchecked Sendable {
     let pending = Task { await model.triple(aid: 789) }
     await transport.waitForRequests(1)
     model.shutdown()
-    await transport.release(); await pending.value
+    await transport.release(); _ = await pending.value
     await gate.releaseOld()
     try await Task.sleep(for: .milliseconds(10))
     let calls = await gate.calls

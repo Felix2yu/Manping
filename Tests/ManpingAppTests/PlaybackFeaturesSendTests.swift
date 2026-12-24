@@ -119,7 +119,7 @@ private struct SendTestTransport: AuthTransport {
     }
     let service = BiliService(transport: FailingTransport(), credentials: SendTestCredentials())
     try await service.restoreCookies()
-    _ = try? await service.authSnapshot()
+    _ = await service.authSnapshot()
     let model = PlaybackFeaturesModel(service: service, fixtures: false)
     model.follow(aid: 10, cid: 20)
     defer { model.shutdown() }
