@@ -247,7 +247,7 @@ ThirdPartyNotices/      全部第三方许可全文
 docs/                   设计系统、开发、网络、代理、性能等说明；README 截图与动图素材出处（media）
 ```
 
-打包、签名、调试版与诊断工具的完整说明见 [docs/Development.md](docs/Development.md) 和 [docs/Signing.md](docs/Signing.md)；界面规范见 [docs/DesignSystem.md](docs/DesignSystem.md)。默认使用 ad-hoc 签名；防火墙等按签名放行的软件会把每次构建当成新 App，想避免反复放行，可以按 Signing.md 创建一个本机签名证书。
+打包、签名、调试版与诊断工具的完整说明见 [docs/Development.md](docs/Development.md) 和 [docs/Signing.md](docs/Signing.md)，各 `scripts/` 脚本的用途见 [docs/Scripts.md](docs/Scripts.md)；界面规范见 [docs/DesignSystem.md](docs/DesignSystem.md)。默认使用 ad-hoc 签名；防火墙等按签名放行的软件会把每次构建当成新 App，想避免反复放行，可以按 Signing.md 创建一个本机签名证书。
 
 README 中的截图和动图都用内置的离线样本录制，不登录账号、不请求哔哩哔哩：标题、UP 主、弹幕和聊天是虚构的，封面、头像和播放画面是 CC0 授权的实拍照片（出处见文末「README 演示素材」）。欢迎提交 issue 和 PR。
 
