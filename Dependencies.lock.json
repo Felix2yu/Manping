@@ -182,7 +182,7 @@
     {
       "source": ".build/mpv-build/libmpv.2.dylib",
       "library": "libmpv.2.dylib",
-      "sha256": "78d59b88a42e9d78f6f45d121ce9a4018f740a6db9b95ff4c4bba7e3b91e2ebb"
+      "sha256": "867995babdb41dc808f2241a3bdeb1feb6c2c204811ca6d816c59dfccfefc538"
     },
     {
       "formula": "mujs",
@@ -347,7 +347,7 @@
       "-Dvulkan=disabled",
       "-Dswift-flags="
     ],
-    "librarySHA256": "78d59b88a42e9d78f6f45d121ce9a4018f740a6db9b95ff4c4bba7e3b91e2ebb"
+    "librarySHA256": "867995babdb41dc808f2241a3bdeb1feb6c2c204811ca6d816c59dfccfefc538"
   },
   "biliKernelNuget": {
     "version": "0.0.2-preview2",
