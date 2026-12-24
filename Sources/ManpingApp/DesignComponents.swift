@@ -418,12 +418,19 @@ struct MediaRow: View {
   var duration: String? = nil
   var thumbWidth: CGFloat = 112
   var memberOnly = false
+  /// 传入 BV 号时复用已看封面（降饱和、角标、进度条），用于合集等列表行。
+  var bvid: String? = nil
   @Environment(\.colorScheme) private var scheme
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
-      CachedImage(url: cover).frame(width: thumbWidth, height: thumbWidth * 9 / 16)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-        .overlay(alignment: .bottomTrailing) { if let duration { MediaBadge(text: duration).padding(4) } }
+      if let bvid, !bvid.isEmpty {
+        VideoCover(url: cover, bvid: bvid, watchedCompact: true)
+          .frame(width: thumbWidth, height: thumbWidth * 9 / 16)
+      } else {
+        CachedImage(url: cover).frame(width: thumbWidth, height: thumbWidth * 9 / 16)
+          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+          .overlay(alignment: .bottomTrailing) { if let duration { MediaBadge(text: duration).padding(4) } }
+      }
       VStack(alignment: .leading, spacing: 4) {
         Text(title).font(Theme.Font.body).lineLimit(2).multilineTextAlignment(.leading)
         if memberOnly { MemberOnlyBadge() }

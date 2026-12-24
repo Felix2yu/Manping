@@ -856,7 +856,7 @@ struct VideoDetailPage: View {
             model.open(episode)
           } label: {
             MediaRow(cover: episode.cover, title: episode.title, subtitle: episode.author,
-              thumbWidth: 96, memberOnly: episode.isMemberOnly)
+              thumbWidth: 96, memberOnly: episode.isMemberOnly, bvid: episode.watchBVID)
           }.buttonStyle(SidebarRowStyle(selected: details.matches(episode)))
         }
       }

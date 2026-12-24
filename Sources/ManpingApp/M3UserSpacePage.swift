@@ -289,7 +289,13 @@ struct M3UserSpacePage: View {
           Button { model.open(entry) } label: {
             HStack(spacing: 12) {
               Text("\(index + 1)").font(Theme.Font.caption.monospacedDigit()).frame(width: 24)
-              CachedImage(url: entry.cover).frame(width: 96, height: 54).clipped().clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
+              if case .video(let video) = entry.destination {
+                VideoCover(url: entry.cover, bvid: video.watchBVID, watchedCompact: true)
+                  .frame(width: 96, height: 54)
+              } else {
+                CachedImage(url: entry.cover).frame(width: 96, height: 54).clipped()
+                  .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
+              }
               VStack(alignment: .leading, spacing: 5) {
                 Text(entry.title).font(Theme.Font.headline)
                 Text(entry.subtitle).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
