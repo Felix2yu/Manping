@@ -19,12 +19,12 @@ struct M5LiveCard: View {
       Button { openRoom() } label: {
         // A 16:9 box sized by the grid cell, like VideoCard; no GeometryReader per card.
         VideoCoverImage(url: room.cover)
-          .overlay(alignment: .topLeading) { LiveBadge(status: .live).padding(8) }
-          .overlay(alignment: .bottomLeading) {
-            if !room.subtitle.isEmpty { MediaBadge(text: room.subtitle).lineLimit(1).padding(8) }
+          .coverBadge(.topLeading) { LiveBadge(status: .live) }
+          .coverBadge(.bottomLeading) {
+            if !room.subtitle.isEmpty { MediaBadge(text: room.subtitle).lineLimit(1) }
           }
-          .overlay(alignment: .bottomTrailing) {
-            if let viewers = room.viewers { MediaBadge(text: Self.viewerText(viewers), systemImage: "person.fill").padding(8).help("观看人数") }
+          .coverBadge(.bottomTrailing) {
+            if let viewers = room.viewers { MediaBadge(text: Self.viewerText(viewers), systemImage: "person.fill").help("观看人数") }
           }
       }.buttonStyle(.plain).accessibilityLabel("打开直播间：\(room.title)")
         .demoAnchor("live.\(room.id)")

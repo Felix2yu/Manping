@@ -799,9 +799,7 @@ struct VideoDetailPage: View {
 
   private func partThumbnailCard(_ part: VideoPart, cover: URL?) -> some View {
     HStack(alignment: .top, spacing: 10) {
-      CachedImage(url: part.cover ?? cover).frame(width: 112, height: 63)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-        .overlay(alignment: .bottomTrailing) { MediaBadge(text: clock(Double(part.duration))).padding(4) }
+      MediaThumbnail(url: part.cover ?? cover, width: 112, duration: clock(Double(part.duration)))
       VStack(alignment: .leading, spacing: 4) {
         Text(part.title).font(Theme.Font.body).lineLimit(2)
         if let badge = part.badge, !badge.isEmpty {

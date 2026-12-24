@@ -260,8 +260,8 @@ struct M3UserSpacePage: View {
                       RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.card(scheme)).padding(.horizontal, 5).offset(y: -4)
                     }
                     VideoCoverImage(url: collection.cover)
-                  }.overlay(alignment: .bottomTrailing) { Text("\(collection.count) \(kind == .season ? "集" : "个视频")").font(Theme.Font.caption2).padding(6).background(Theme.panel(scheme), in: Capsule()).padding(6) }
-                    .overlay(alignment: .topLeading) { if kind == .series { Text("系列").font(Theme.Font.caption2).padding(6).background(Theme.panel(scheme), in: Capsule()).padding(6) } }
+                  }.coverBadge(.bottomTrailing, inset: 6) { Text("\(collection.count) \(kind == .season ? "集" : "个视频")").font(Theme.Font.caption2).padding(6).background(Theme.panel(scheme), in: Capsule()) }
+                    .coverBadge(.topLeading, inset: 6) { if kind == .series { Text("系列").font(Theme.Font.caption2).padding(6).background(Theme.panel(scheme), in: Capsule()) } }
                   Text(collection.title).font(Theme.Font.headline).lineLimit(2)
                 }.foregroundStyle(Theme.text(scheme)).cardHover()
               }.buttonStyle(.plain)

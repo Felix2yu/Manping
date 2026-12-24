@@ -92,13 +92,22 @@ struct VideoContextMenu: View {
   }
 }
 
+/// 16:9 封面四角角标的统一入口：对齐与内边距只在此处定义，供视频、直播、合集与列表缩略图共用。
+extension View {
+  func coverBadge<T: View>(_ alignment: Alignment, inset: CGFloat = 8,
+    @ViewBuilder content: () -> T) -> some View {
+    overlay(alignment: alignment) { content().padding(inset) }
+  }
+}
+
 struct VideoCoverImage: View {
   let url: URL?
+  var cornerRadius: CGFloat = Theme.Radius.md
 
   var body: some View {
     Color.clear.aspectRatio(16 / 9, contentMode: .fit)
       .overlay { CachedImage(url: url).clipped() }
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+      .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
   }
 }
 
@@ -111,6 +120,7 @@ struct VideoCover: View {
   var bvid: String? = nil
   var watchedCompact = false
   var memberOnly = false
+  var cornerRadius: CGFloat = Theme.Radius.md
   @Environment(\.watchHistory) private var watchHistory
   /// Inside a grid the card tracks the pointer once for every cell; a per-cover hover region
   /// would make SwiftUI hit-test the moving content on every scroll frame. Outside a grid (the
@@ -122,28 +132,27 @@ struct VideoCover: View {
   var body: some View {
     Group {
       if let watchHistory, let bvid {
-        WatchedCoverSurface(store: watchHistory, bvid: bvid, hovered: hovered) {
-          VideoCoverImage(url: url)
+        WatchedCoverSurface(store: watchHistory, bvid: bvid, hovered: hovered,
+          cornerRadius: cornerRadius) {
+          VideoCoverImage(url: url, cornerRadius: cornerRadius)
         }
       } else {
-        VideoCoverImage(url: url)
+        VideoCoverImage(url: url, cornerRadius: cornerRadius)
       }
     }
-      .overlay(alignment: .topLeading) {
+      .coverBadge(.topLeading) {
         if let recommendationReason, !recommendationReason.isEmpty {
           // 右上角有会员专享标识时多留出其宽度（约 58pt）与间距，避免两枚角标重叠。
-          RecommendBadge(text: recommendationReason).padding(8)
+          RecommendBadge(text: recommendationReason)
             .padding(.trailing, memberOnly ? 68 : 40)
         }
       }
-      .overlay(alignment: .topTrailing) {
-        if memberOnly { MemberOnlyBadge().padding(8) }
-      }
-      .overlay(alignment: .bottomTrailing) {
+      .coverBadge(.topTrailing) { if memberOnly { MemberOnlyBadge() } }
+      .coverBadge(.bottomTrailing) {
         HStack(spacing: 6) {
           if let duration, duration > 0 { MediaBadge(text: Self.durationText(duration)) }
           if let playText { MediaBadge(text: playText, systemImage: "play") }
-        }.padding(8)
+        }
       }
       .overlay(alignment: .bottomLeading) {
         if let watchHistory, let bvid { WatchedBadge(store: watchHistory, bvid: bvid, compact: watchedCompact) }
@@ -194,12 +203,15 @@ private struct WatchedCoverSurface<Content: View>: View {
   @ObservedObject var store: WatchHistoryStore
   let bvid: String
   let hovered: Bool
+  let cornerRadius: CGFloat
   let content: Content
 
-  init(store: WatchHistoryStore, bvid: String, hovered: Bool, @ViewBuilder content: () -> Content) {
+  init(store: WatchHistoryStore, bvid: String, hovered: Bool, cornerRadius: CGFloat = Theme.Radius.md,
+    @ViewBuilder content: () -> Content) {
     self.store = store
     self.bvid = bvid
     self.hovered = hovered
+    self.cornerRadius = cornerRadius
     self.content = content()
   }
 
@@ -218,7 +230,7 @@ private struct WatchedCoverSurface<Content: View>: View {
         .brightness(dimmed ? -0.10 : 0)
         .overlay {
           if dimmed {
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
               .fill(.black.opacity(0.14))
           }
         }

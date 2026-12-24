@@ -556,9 +556,8 @@ struct PGCPlayerPage: View {
   private func episodeButton(_ episode: PGCEpisode) -> some View {
     Button { playback.selectEpisode(episode) } label: {
       HStack(alignment: .top, spacing: 10) {
-        CachedImage(url: episode.cover ?? playback.details?.season.cover).frame(width: 112, height: 63)
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-          .overlay(alignment: .bottomTrailing) { MediaBadge(text: clock(Double(episode.duration))).padding(4) }
+        MediaThumbnail(url: episode.cover ?? playback.details?.season.cover, width: 112,
+          duration: clock(Double(episode.duration)))
         VStack(alignment: .leading, spacing: 4) {
           Text(episode.title).font(Theme.Font.body).lineLimit(2)
           if let badge = episode.badge, !badge.isEmpty { Text(badge).font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme)) }

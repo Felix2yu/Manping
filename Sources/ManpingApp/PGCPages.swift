@@ -181,11 +181,11 @@ struct PosterCard: View {
       VStack(alignment: .leading, spacing: Theme.cardTitleGap) {
         Color.clear.aspectRatio(3 / 4, contentMode: .fit).frame(maxWidth: .infinity)
           .overlay { CachedImage(url: cover).allowsHitTesting(false) }
-          .overlay(alignment: .topLeading) {
-            if let badge, !badge.isEmpty { RecommendBadge(text: badge).padding(8) }
+          .coverBadge(.topLeading) {
+            if let badge, !badge.isEmpty { RecommendBadge(text: badge) }
           }
-          .overlay(alignment: .bottomTrailing) {
-            if let score { ScoreBadge(score: score).padding(8) }
+          .coverBadge(.bottomTrailing) {
+            if let score { ScoreBadge(score: score) }
           }
           .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         VStack(alignment: .leading, spacing: 4) {

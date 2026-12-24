@@ -409,6 +409,24 @@ extension View {
   }
 }
 
+/// 列表行 16:9 缩略图：统一尺寸、圆角与时长角标；传 bvid 时叠加已看状态。
+struct MediaThumbnail: View {
+  let url: URL?
+  var width: CGFloat = 112
+  var duration: String? = nil
+  var bvid: String? = nil
+  var body: some View {
+    Group {
+      if let bvid, !bvid.isEmpty {
+        VideoCover(url: url, bvid: bvid, watchedCompact: true, cornerRadius: Theme.Radius.sm)
+      } else {
+        VideoCoverImage(url: url, cornerRadius: Theme.Radius.sm)
+      }
+    }.frame(width: width, height: width * 9 / 16)
+      .coverBadge(.bottomTrailing, inset: 4) { if let duration { MediaBadge(text: duration) } }
+  }
+}
+
 /// Thumbnail + title + meta row used in player side lists (queue, parts, collections, related).
 struct MediaRow: View {
   let cover: URL?
@@ -423,15 +441,7 @@ struct MediaRow: View {
   @Environment(\.colorScheme) private var scheme
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
-      Group {
-        if let bvid, !bvid.isEmpty {
-          VideoCover(url: cover, bvid: bvid, watchedCompact: true)
-        } else {
-          CachedImage(url: cover)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-        }
-      }.frame(width: thumbWidth, height: thumbWidth * 9 / 16)
-        .overlay(alignment: .bottomTrailing) { if let duration { MediaBadge(text: duration).padding(4) } }
+      MediaThumbnail(url: cover, width: thumbWidth, duration: duration, bvid: bvid)
       VStack(alignment: .leading, spacing: 4) {
         Text(title).font(Theme.Font.body).lineLimit(2).multilineTextAlignment(.leading)
         if memberOnly { MemberOnlyBadge() }
