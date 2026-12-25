@@ -20,7 +20,7 @@
 - `Tests/ManpingCoreTests`、`Tests/ManpingAppTests`：单元测试
 - `scripts/`：打包（`bundle.py`）、安装（`install_local_app.py`）、隐私与性能检查等
 - `Resources/`、`docs/`、`ThirdPartyNotices/`：图标、截图文档与第三方许可
-- `.github/workflows/build.yml` / `privacy.yml`：CI；`.github/dependabot.yml`：依赖更新
+- `.github/workflows/build.yml`：CI（含原 `privacy.yml` 的隐私检查）；`.github/dependabot.yml`：依赖更新
 
 ## 命令
 

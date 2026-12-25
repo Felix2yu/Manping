@@ -74,13 +74,12 @@ python3 scripts/verify_bundle.py --static-only
 
 ## CI
 
-GitHub Actions 的 `build` 工作流分三层，职责不混：
+GitHub Actions 的 `build` 工作流只有两个作业，同一 ref 的新推送会取消旧运行：
 
-- `macos-build` 是权威结果，只跑 `swift build -c release --arch arm64`。它不打包，因此缺少本机打包依赖不会把编译成功判成失败。
-- `package` 依赖编译成功，在 runner 上 `brew install` `Dependencies.lock.json` 里的 formula 集合，重新构建 mpv，然后用 `scripts/bundle.py --allow-input-drift` 生成 ad-hoc 签名的 `满屏.app` 并上传 `满屏-<sha>.zip` artifact。托管 runner 的 Homebrew 版本和锁定机器对不上，`--allow-input-drift` 跳过发布锁的 SHA 校验；锁定的 mpv 源码和补丁仍然校验。该作业失败不阻断整体工作流，编译结果仍然是绿的。artifact 只用于验证和开发，正式发布仍须在锁定环境严格校验输入并用发布证书重新打包和签名。
-- `test` 与 `package` 都是非阻塞作业。部分测试访问真实 CDN，网络屏蔽或限速不应作为代码是否正常的权威结论；失败时看日志，不看徽标。
-
-`privacy` 工作流检查 tracked 文件中的个人信息和提交作者。GitHub 自己创建的合并 / revert 提交使用 `noreply@github.com`，脚本将其视为匿名地址；贡献者的真实邮箱仍会让作业失败。提交作者检查以 PR 的 head 提交为起点（`ref: head.sha`），避免把 GitHub 的临时合并身份算进去。
+- `macos`（`xcode-27`）：一次 runner 调用内顺序完成编译、测试和打包，避免每个阶段重新排队。`swift build -c release --arch arm64` 是权威门禁，失败直接结束作业；`swift test` 和开发打包都设为 `continue-on-error`，失败只在步骤日志中标红，不把编译成功判成失败。
+- 打包步骤在 runner 上 `brew install` `Dependencies.lock.json` 里的 formula 集合，重新构建 mpv，然后用 `scripts/bundle.py --allow-input-drift` 生成 ad-hoc 签名的 `满屏.app` 并上传 `满屏-<sha>.zip` artifact。托管 runner 的 Homebrew 版本和锁定机器对不上，`--allow-input-drift` 跳过发布锁的 SHA 校验；锁定的 mpv 源码和补丁仍然校验。artifact 只用于验证和开发，正式发布仍须在锁定环境严格校验输入并用发布证书重新打包和签名。
+- 部分 Swift 测试访问真实 CDN，网络屏蔽或限速不应作为代码是否正常的权威结论；失败时看日志，不看徽标。
+- `linux`（`ubuntu-latest` + 固定 `swift:6.4` 容器）：一次 runner 调用内完成隐私检查、诊断脚本测试和便携核心测试。隐私检查覆盖 tracked 文件中的个人信息和提交作者；GitHub 自己创建的合并 / revert 提交使用 `noreply@github.com`，脚本将其视为匿名地址，贡献者的真实邮箱仍会让作业失败。作业以 PR 的 head 提交检出（`ref: head.sha`），避免把 GitHub 的临时合并身份算进去。
 
 ## 覆盖安装到应用程序目录
 

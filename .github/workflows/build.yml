@@ -6,7 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# One run per ref: a new push replaces an in-flight run instead of queueing behind it.
+# 整个工作流共享一个并发组：同一 ref 的新推送会取消旧运行，
+# 避免 push / PR / 手动触发同时占用有限的 runner。
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -15,21 +16,23 @@ permissions:
   contents: read
 
 jobs:
-  # Authoritative result: does the project compile with the selected Xcode?
-  # Deliberately does not package, so a missing local packaging input (Homebrew
-  # ffmpeg, the pinned libmpv, a signing identity) can never hide a green build.
-  macos-build:
-    name: macOS build
+  # 一次 macOS runner 调用完成编译、测试与打包，避免每个阶段重新排队。
+  macos:
+    name: macOS build, tests & package
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+
       - name: Use the newest installed Xcode
         run: |
           xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
           sudo xcode-select -s "$xcode/Contents/Developer"
           echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version
+
+      # 保留原有 key：命中已有缓存；.build 与 .build/pack 分开缓存，
+      # 避免把打包 scratch 与测试 scratch 混在一起。
       - name: Cache SwiftPM dependencies
         uses: actions/cache@v6
         with:
@@ -40,46 +43,46 @@ jobs:
             ~/.swiftpm
           key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
           restore-keys: swiftpm-${{ runner.os }}-
-      - name: Build (Release, arm64)
-        run: swift build -c release --arch arm64
 
-  # Downloadable .app for trying the current commit. Informational for the overall
-  # run: it installs a Homebrew FFmpeg/mpv closure that cannot match the release
-  # machine's pinned SHAs, so the artifact is a development build, not the Release.
-  # A runner missing those inputs must not turn a successful compile red.
-  package:
-    name: Package app (artifact)
-    needs: macos-build
-    runs-on: xcode-27
-    timeout-minutes: 90
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-      - name: Use the newest installed Xcode
-        run: |
-          xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
-          sudo xcode-select -s "$xcode/Contents/Developer"
-          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
-          xcodebuild -version
-      - name: Cache SwiftPM dependencies
+      - name: Cache SwiftPM dependencies for packaging scratch
         uses: actions/cache@v6
         with:
           path: |
             .build/pack/checkouts
             .build/pack/repositories
             .build/pack/artifacts
-            ~/.swiftpm
           key: swiftpm-pack-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
           restore-keys: swiftpm-pack-${{ runner.os }}-
-      - name: Cache Meson/Ninja
+
+      # 权威门禁：编译失败直接结束作业，后续测试与打包不再运行。
+      - name: Build (Release, arm64)
+        timeout-minutes: 25
+        run: swift build -c release --arch arm64
+
+      # 非阻塞：部分测试访问真实 CDN，网络屏蔽或限速不代表代码有问题。
+      - name: Swift tests (Core and App; offline fixtures only)
+        continue-on-error: true
+        timeout-minutes: 20
+        run: swift test --skip-update
+
+      - name: Cache Meson/Ninja and mpv source archive
         uses: actions/cache@v6
         with:
-          path: .build/mpv-tools
-          key: mpv-tools-${{ runner.os }}-${{ hashFiles('scripts/build_mpv.py') }}
-          restore-keys: mpv-tools-${{ runner.os }}-
-      - name: Install packaging dependencies
+          path: |
+            .build/mpv-tools
+            .build/mpv-source/mpv-v0.42.0.tar.gz
+          key: mpv-tools-v2-${{ runner.os }}-${{ hashFiles('scripts/build_mpv.py', 'patches/*.patch') }}
+          restore-keys: mpv-tools-v2-${{ runner.os }}-
+
+      # 非阻塞：托管 runner 的 Homebrew FFmpeg/mpv 闭包与发布机锁定值不同，
+      # 这里只产出开发验证用的 ad-hoc .app；失败不能把编译成功判成红。
+      - name: Package development build (ad-hoc signed)
+        id: package
+        continue-on-error: true
+        timeout-minutes: 60
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
+          MANPING_SIGN_IDENTITY: "-"
         run: |
           # Dependencies.lock.json pins one release machine's exact Homebrew closure. A hosted
           # runner cannot reproduce those SHAs, so install the same formula set and build a
@@ -91,13 +94,7 @@ jobs:
           PY
           )
           brew install --quiet $formulae pkgconf
-      - name: Build pinned libmpv
-        run: |
           python3 scripts/build_mpv.py --ffmpeg "$(brew --prefix)/bin/ffmpeg"
-      - name: Package development build (ad-hoc signed)
-        env:
-          MANPING_SIGN_IDENTITY: "-"
-        run: |
           brew_prefix=$(brew --prefix)
           python3 scripts/bundle.py \
             --allow-input-drift \
@@ -108,7 +105,10 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent \
             ".build/ci/满屏.app" \
             ".build/ci/满屏-${GITHUB_SHA::7}.zip"
+
       - name: Upload app
+        if: steps.package.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: manping-app-${{ github.sha }}
@@ -118,56 +118,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Non-blocking on purpose. Some suites reach the real CDN, so their outcome
-  # depends on the network; a blocked or throttled request must not decide
-  # whether this commit's code is good. Read the log, not the check colour.
-  test:
-    name: Swift tests (informational, CDN-dependent)
-    needs: macos-build
-    runs-on: xcode-27
-    timeout-minutes: 45
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-      - name: Use the newest installed Xcode
-        run: |
-          xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
-          sudo xcode-select -s "$xcode/Contents/Developer"
-          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
-          xcodebuild -version
-      - name: Cache SwiftPM dependencies
-        uses: actions/cache@v6
-        with:
-          path: |
-            .build/checkouts
-            .build/repositories
-            .build/artifacts
-            ~/.swiftpm
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: swiftpm-${{ runner.os }}-
-      - name: Swift tests (Core and App; offline fixtures only)
-        run: swift test --skip-update
-
-  # Deterministic and offline: these are real gates.
-  portable-core:
-    name: Portable core tests (offline)
+  # 一次 Ubuntu runner 调用完成全部离线检查：隐私、脚本测试、便携核心。
+  linux:
+    name: Linux checks (privacy / scripts / portable core)
     runs-on: ubuntu-latest
     container: swift:6.4@sha256:e0f67c4120502628d4ced5058df25d334332e21501ae1a0797fd0c0a96486e79
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Install test runner
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
-      - name: Portable Swift core tests (Release, offline)
-        run: python3 scripts/portable_core_check.py
+        with:
+          fetch-depth: 0
+          # 隐私检查以提交的 head 为准，避免 GitHub 临时合并身份误报；
+          # 其余离线测试同样针对提交内容，不依赖合并基线。
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-  script-tests:
-    name: Diagnostic script tests (offline)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
+      - name: Install Python and mark workspace safe for git
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends python3
+          # 容器内 UID 与 checkout 挂载目录属主不同，privacy_check.py 需要执行 git。
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: No personal data in tracked files or commit authors
+        run: python3 scripts/privacy_check.py --authors
+
       - name: Script tests
         run: |
           python3 scripts/diagnostic_checks_test.py
           python3 scripts/live_check_test.py
+
+      - name: Portable Swift core tests (Release, offline)
+        run: python3 scripts/portable_core_check.py
