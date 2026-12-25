@@ -2,7 +2,7 @@
   "platform": "macOS 27 arm64",
   "upstream": "896a06290ba440cb17776d292dff119bbd3383d6",
   "mpv": "0.42.0+renderer-compatibility-v1",
-  "ffmpeg": "9.1",
+  "ffmpeg": "9.1_1",
   "libraries": [
     {
       "formula": "svt-av1",
@@ -20,38 +20,38 @@
     },
     {
       "formula": "ffmpeg",
-      "version": "9.1",
-      "source": "/opt/homebrew/Cellar/ffmpeg/9.1/lib/libavcodec.63.24.100.dylib",
+      "version": "9.1_1",
+      "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/lib/libavcodec.63.24.100.dylib",
       "library": "libavcodec.63.24.100.dylib",
-      "sha256": "a6fbfcca02827342f7690b384eca90eb8f99d9ab78c763761ff770ccf03576ce"
+      "sha256": "462f6c1fb7259aa3d9679d4f4cc952daba1a12c63e4e8afd05a9033fb8639354"
     },
     {
       "formula": "ffmpeg",
-      "version": "9.1",
-      "source": "/opt/homebrew/Cellar/ffmpeg/9.1/lib/libavdevice.63.5.100.dylib",
+      "version": "9.1_1",
+      "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/lib/libavdevice.63.5.100.dylib",
       "library": "libavdevice.63.5.100.dylib",
-      "sha256": "955794a3543b07b00ac8831a53ee2714cf91d3cc9308611abcbabc835e6345b1"
+      "sha256": "b77dd35f873a098f96777d04663b672d14a82ff958d65193bf591f8d91d83041"
     },
     {
       "formula": "ffmpeg",
-      "version": "9.1",
-      "source": "/opt/homebrew/Cellar/ffmpeg/9.1/lib/libavfilter.12.8.100.dylib",
+      "version": "9.1_1",
+      "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/lib/libavfilter.12.8.100.dylib",
       "library": "libavfilter.12.8.100.dylib",
-      "sha256": "753450769550eb97480513a169e81332d4824b2164438d396adc87f9dedcc8ae"
+      "sha256": "674068d9020340f7836b9cecffed54e5819b1dd138da6633e47ec4c20ecc3e67"
     },
     {
       "formula": "ffmpeg",
-      "version": "9.1",
-      "source": "/opt/homebrew/Cellar/ffmpeg/9.1/lib/libavformat.63.16.100.dylib",
+      "version": "9.1_1",
+      "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/lib/libavformat.63.16.100.dylib",
       "library": "libavformat.63.16.100.dylib",
-      "sha256": "0b14031276ebb106835d71384b880120b0e460b8aac92481a2d2d330a4775203"
+      "sha256": "22024dcc2ee1ee98c8e47da2af6eb0add9b304fe4004e789d59c8d4c2079ea8e"
     },
     {
       "formula": "ffmpeg",
-      "version": "9.1",
-      "source": "/opt/homebrew/Cellar/ffmpeg/9.1/lib/libavutil.61.19.100.dylib",
+      "version": "9.1_1",
+      "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/lib/libavutil.61.19.100.dylib",
       "library": "libavutil.61.19.100.dylib",
-      "sha256": "c7cf525e623073097840e22fa09ab57d33afde771058118490f03198fad23ebc"
+      "sha256": "f9dbe5c0fd379ceaf3984a6582c8a6e965b8bae96b8e19290f2bdd12d7616ba5"
     },
     {
       "library": "libbluray.4.dylib",
@@ -111,10 +111,10 @@
     },
     {
       "formula": "glib",
-      "version": "2.90.2",
-      "source": "/opt/homebrew/Cellar/glib/2.90.2/lib/libglib-2.0.0.dylib",
+      "version": "2.90.3",
+      "source": "/opt/homebrew/Cellar/glib/2.90.3/lib/libglib-2.0.0.dylib",
       "library": "libglib-2.0.0.dylib",
-      "sha256": "23c474d6801ef61f442727feb8a9720e9b81d9e1d53f1f38d3823dec5f691e46"
+      "sha256": "5576724707c58571ea10450d9719310df09a7d6ad229fbda775b77bfc11d636d"
     },
     {
       "library": "libgraphite2.3.3.1.dylib",
@@ -139,10 +139,10 @@
     },
     {
       "formula": "jpeg-turbo",
-      "version": "3.2.1",
-      "source": "/opt/homebrew/Cellar/jpeg-turbo/3.2.1/lib/libjpeg.8.3.2.dylib",
+      "version": "3.2.2",
+      "source": "/opt/homebrew/Cellar/jpeg-turbo/3.2.2/lib/libjpeg.8.3.2.dylib",
       "library": "libjpeg.8.3.2.dylib",
-      "sha256": "14f622f5c236df60a7f97b3146785497f990a39f0481d4a53ccc0e5cb8a0df3d"
+      "sha256": "047d31d27c876836e979a32beb81af41b400225bf899125ff83698f41a505429"
     },
     {
       "formula": "little-cms2",
@@ -182,7 +182,7 @@
     {
       "source": ".build/mpv-build/libmpv.2.dylib",
       "library": "libmpv.2.dylib",
-      "sha256": "867995babdb41dc808f2241a3bdeb1feb6c2c204811ca6d816c59dfccfefc538"
+      "sha256": "500a087c2fbf3b1ae8a9a4d2965c29d4eb706ed22bf1b55c8a467ffe11e8a202"
     },
     {
       "formula": "mujs",
@@ -200,10 +200,10 @@
     },
     {
       "formula": "pcre2",
-      "version": "10.49",
-      "source": "/opt/homebrew/Cellar/pcre2/10.49/lib/libpcre2-8.0.dylib",
+      "version": "10.50",
+      "source": "/opt/homebrew/Cellar/pcre2/10.50/lib/libpcre2-8.0.dylib",
       "library": "libpcre2-8.0.dylib",
-      "sha256": "1c0890a01bd446b5174e4ce7c35e1e14f39d2e88b7b5160572198ec26647d2da"
+      "sha256": "ba2eb0634657ec169b7b1a8c9060bd600818885ab3529dd62c7628395a18980c"
     },
     {
       "formula": "libplacebo",
@@ -231,7 +231,7 @@
       "formula": "libsamplerate",
       "version": "0.2.2",
       "source": "/opt/homebrew/Cellar/libsamplerate/0.2.2/lib/libsamplerate.0.2.2.dylib",
-      "sha256": "2b0ac05ae94ae4c0ebd985d396d9b95cbe60cf98541c07e6d290fe03bfb7c1ad"
+      "sha256": "217d2837a0d8c9ca1af10d7794401861d240b04b33e8340bbf8282e1bdb4bf03"
     },
     {
       "library": "libshaderc_shared.1.dylib",
@@ -249,24 +249,24 @@
     },
     {
       "formula": "ffmpeg",
-      "version": "9.1",
-      "source": "/opt/homebrew/Cellar/ffmpeg/9.1/lib/libswresample.7.6.100.dylib",
+      "version": "9.1_1",
+      "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/lib/libswresample.7.6.100.dylib",
       "library": "libswresample.7.6.100.dylib",
-      "sha256": "a0ccb9feb240e6582a7be364215e87e779c3c321e0d791a6497f3b68d342d154"
+      "sha256": "cb8154b0a894171fbbf8049b1b6435a28cab28cab64d58ac3d390e78f1518266"
     },
     {
       "formula": "ffmpeg",
-      "version": "9.1",
-      "source": "/opt/homebrew/Cellar/ffmpeg/9.1/lib/libswscale.10.5.100.dylib",
+      "version": "9.1_1",
+      "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/lib/libswscale.10.5.100.dylib",
       "library": "libswscale.10.5.100.dylib",
-      "sha256": "0aaf219d8b2df67ca8d083e98dc2df4efc74cc4ca8159fd573a26bf9218fc960"
+      "sha256": "1e848217ebcf686a822b0eb7e0108935c9d26409cb749c98699edac98bcc35d5"
     },
     {
       "library": "libuchardet.0.0.8.dylib",
       "formula": "uchardet",
       "version": "0.0.8",
       "source": "/opt/homebrew/Cellar/uchardet/0.0.8/lib/libuchardet.0.0.8.dylib",
-      "sha256": "c55918242ffe3e94f01be732de33ac057cc4658be01cecda1682dadb20a5ca33"
+      "sha256": "dc5b757e10651b135c22732488b0f2ab7e603e7c58071229278f90d0e777d3ca"
     },
     {
       "library": "libudfread.3.dylib",
@@ -294,14 +294,14 @@
       "formula": "libvpx",
       "version": "1.17.0",
       "source": "/opt/homebrew/Cellar/libvpx/1.17.0/lib/libvpx.12.dylib",
-      "sha256": "443cd530535e976a7fe96a027f3e65acebf41a7055005732422309c207089937"
+      "sha256": "7cbbd0ab0d9f53a699761a3caccf0ea18bf779d46f7225693cb2c1ac4e7bca3b"
     },
     {
-      "library": "libvulkan.1.4.363.dylib",
       "formula": "vulkan-loader",
-      "version": "1.4.363.0",
-      "source": "/opt/homebrew/Cellar/vulkan-loader/1.4.363.0/lib/libvulkan.1.4.363.dylib",
-      "sha256": "6453921b5e0562364d60a4d742fb2db12c3e4e8c2ac2fb6d5938b6453a644208"
+      "version": "1.4.370.0",
+      "source": "/opt/homebrew/Cellar/vulkan-loader/1.4.370.0/lib/libvulkan.1.4.370.dylib",
+      "library": "libvulkan.1.4.370.dylib",
+      "sha256": "e9e29f8aaf81e935fb8a989eba7ae93d62d58044a8aee13b453458558a520e46"
     },
     {
       "library": "libx264.165.dylib",
@@ -311,11 +311,11 @@
       "sha256": "854e5f4d6e5f9ed65d235b60df329bbed0ad9b9ebd4b4e13c666ebe33af6acaa"
     },
     {
-      "library": "libx265.217.dylib",
       "formula": "x265",
-      "version": "4.3",
-      "source": "/opt/homebrew/Cellar/x265/4.3/lib/libx265.217.dylib",
-      "sha256": "b3a50884e2d9cecf57fd29c4fba2c4e47b37cd7b4d7ff5d920919efca038d9ae"
+      "version": "4.4",
+      "source": "/opt/homebrew/Cellar/x265/4.4/lib/libx265.224.dylib",
+      "library": "libx265.224.dylib",
+      "sha256": "b7673d63d1823d95e8629ad7dc650c5996a6237cfadee96a76ff1fa7f1f85952"
     },
     {
       "library": "libzimg.2.dylib",
@@ -347,7 +347,7 @@
       "-Dvulkan=disabled",
       "-Dswift-flags="
     ],
-    "librarySHA256": "867995babdb41dc808f2241a3bdeb1feb6c2c204811ca6d816c59dfccfefc538"
+    "librarySHA256": "500a087c2fbf3b1ae8a9a4d2965c29d4eb706ed22bf1b55c8a467ffe11e8a202"
   },
   "biliKernelNuget": {
     "version": "0.0.2-preview2",
@@ -402,8 +402,8 @@
     }
   },
   "ffmpegExecutable": {
-    "source": "/opt/homebrew/Cellar/ffmpeg/9.1/bin/ffmpeg",
-    "sha256": "7283bdb248f1665e216d483667405b916a0eb67e798198d3b8b9c3920f364f24"
+    "source": "/opt/homebrew/Cellar/ffmpeg/9.1_1/bin/ffmpeg",
+    "sha256": "5c2ce1b77df275ed7e9348ef824441c138fd6bda3cce94c75001ace64455c51a"
   },
   "swiftRPC": {
     "packageLock": "Package.resolved",
