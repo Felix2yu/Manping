@@ -44,7 +44,7 @@ import AppKit
       window.delegate = self
       window.center()
       // Reopens where the user last left it (center() is only the first-run default).
-      if savesFrame, !DebugUIFixtures.usesLiveSceneMemory { window.setFrameAutosaveName("PlaybackWindow") }
+      if savesFrame { window.setFrameAutosaveName("PlaybackWindow") }
       self.window = window
     }
     guard let window else { return }

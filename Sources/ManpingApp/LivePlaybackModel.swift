@@ -11,12 +11,8 @@ import ManpingCore
   private var history = LiveChatHistory()
   private var flush: Task<Void, Never>?
 
-  func add(
-    user: String, text: String, kind: Line.Kind, group: UUID? = nil, serverID: String? = nil,
-    uid: Int64 = 0, gift: LiveGiftMessage? = nil
-  ) {
-    history.add(
-      user: user, text: text, kind: kind, group: group, serverID: serverID, uid: uid, gift: gift)
+  func add(user: String, text: String, kind: Line.Kind) {
+    history.add(user: user, text: text, kind: kind)
     scheduleFlush()
   }
   func add(_ message: LiveDanmaku, accountMid: Int64?) {
@@ -32,14 +28,6 @@ import ManpingCore
       self.flush = nil
     }
   }
-  func removeSuperChats(_ ids: [String]) {
-    history.removeSuperChats(ids)
-    lines = history.lines
-  }
-  func hideGifts() {
-    history.removeGifts()
-    lines = history.lines
-  }
   func reset() {
     flush?.cancel()
     flush = nil
@@ -49,7 +37,7 @@ import ManpingCore
   func setConnected(_ value: Bool) { if connected != value { connected = value } }
 }
 
-/// One live room: resolves the room, picks a stream, plays it in mpv and keeps it alive.
+/// One live room (view-only): resolves the room, picks a stream, plays it in mpv and keeps it alive.
 /// Live streams never end on their own, so a watchdog treats a stopped clock, a player error
 /// or an upstream EOF as a dropped connection: it re-checks the room (ended → show it), then
 /// reloads with the next CDN line or a fresh address, backing off 1–16 s.
@@ -80,10 +68,6 @@ import ManpingCore
   #endif
   let player: PlayerModel
   let chat = LiveChatModel()
-  let interaction: LiveInteractionSession
-  let ui: LiveInteractionModel
-  private(set) var interactionContext: LiveInteractionContext?
-  @Published private(set) var interactionSettings = MacSettings().liveEffective
   let roomID: Int64
   let usesFixtures: Bool
   private let service: BiliService
@@ -99,7 +83,6 @@ import ManpingCore
   private var chatIdentity: AuthSnapshot?
   private(set) var chatAccountMid: Int64?
   private let chatClient = LiveChatClient()
-  private var chatReducer = LiveChatReducer()
   private let probe = CDNURLSessionFetcher(maximumConnectionsPerHost: 2)
   private var watchdog: Timer?
   private var lastClock = -1.0
@@ -107,7 +90,6 @@ import ManpingCore
   private var loadedAt = Date.distantPast
   /// The clock moved since the last load: the opening grace period is over.
   private var playedSinceLoad = false
-  private var interactionSettingsObservation: AnyCancellable?
   private var errorObservation: AnyCancellable?
   private var endObservation: AnyCancellable?
   private var observedPlaybackError: String?
@@ -128,29 +110,8 @@ import ManpingCore
     self.preferHEVC = preferHEVC
     self.avoidPeerAssisted = avoidPeerAssisted
     self.usesFixtures = usesFixtures
-    let settings = MacSettings.load(from: PerformanceEnvironment.defaults)
     danmakuAggregator = DanmakuBatchAggregator(
       configuration: .load(from: PerformanceEnvironment.defaults))
-    interactionSettings = settings.liveEffective
-    let fixturePolicy = usesFixtures ? LiveGiftPolicySource(settings.liveGiftPolicy()) : nil
-    let gate =
-      usesFixtures
-      ? LiveMutationGate(enabled: Set(LiveRoute.allCases)) : LiveMutationGate.production
-    let interaction = LiveInteractionSession(
-      service: service, gate: gate,
-      policy: settings.liveGiftPolicy(),
-      policySource: fixturePolicy ?? LiveInteractionPreferences.shared.policySource,
-      receipts: usesFixtures ? LiveContractFixture.receiptPolicy : .production)
-    self.interaction = interaction
-    ui = LiveInteractionModel(
-      session: interaction, fixtures: usesFixtures, gate: gate, fixturePolicySource: fixturePolicy)
-    interactionSettingsObservation = LiveInteractionPreferences.shared.$effective.sink {
-      [weak self] effective in
-      guard let self else { return }
-      self.interactionSettings = effective
-      self.ui.reloadSettings()
-      if !effective.giftMessages { self.chat.hideGifts() }
-    }
     player.tracksDuration = false
   }
 
@@ -164,97 +125,9 @@ import ManpingCore
     return playback?.qualities.first { $0.qn == stream.currentQuality }
   }
 
-  #if DEBUG
-    /// README demo (DemoDirector): the offline room has no chat connection, so the interaction is
-    /// bound to the sample account here, as a connected chat would bind it.
-    func bindDemoInteraction() async {
-      guard usesFixtures, let room else { return }
-      let identity = await service.authSnapshot()
-      let account = await service.accountMid()
-      guard active, self.room?.roomID == room.roomID else { return }
-      let context = LiveInteractionContext(
-        identity: identity, accountMid: account, roomID: room.roomID,
-        anchorID: room.anchorID, generation: chatGeneration)
-      interactionContext = context
-      await interaction.bind(context, lifetimeRevision: interaction.lifetime.revision)
-      guard active, interactionContext == context else { return }
-      ui.bind(context)
-    }
-  #endif
-
   func start() {
     guard room == nil, loadTask == nil else { return }
     startDanmakuFlush()
-    #if DEBUG
-      if usesFixtures,
-        let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--ui-live-scene"),
-        ProcessInfo.processInfo.arguments.indices.contains(index + 1)
-      {
-        let scene = ProcessInfo.processInfo.arguments[index + 1]
-        room = LiveRoomInfo(
-          roomID: roomID, anchorID: 900010, anchorName: "示例主播", status: .live, title: "直播解析样本")
-        chatTask = Task { [weak self] in
-          guard let self else { return }
-          do {
-            let room = try await self.service.liveRoom(self.roomID)
-            guard self.active, !Task.isCancelled else { return }
-            self.room = room
-            let identity = await self.service.authSnapshot()
-            let account = await self.service.accountMid()
-            guard await Self.matches(identity, service: self.service), self.active,
-              !Task.isCancelled
-            else { return }
-            self.chatIdentity = identity
-            self.chatAccountMid = account
-            let context = LiveInteractionContext(
-              identity: identity, accountMid: account,
-              roomID: room.roomID, anchorID: room.anchorID, generation: self.chatGeneration)
-            self.interactionContext = context
-            let lifetimeRevision = self.interaction.lifetime.revision
-            await self.interaction.bind(context, lifetimeRevision: lifetimeRevision)
-            let messages = try await LiveSessionFixture.run(
-              scene: scene, session: self.interaction, context: context,
-              waitForLateHandoff: { await DebugUITransport.waitForLiveMutation() })
-            guard self.active, !Task.isCancelled else { return }
-            let bound = await self.interaction.context
-            guard self.active, !Task.isCancelled else { return }
-            if scene == "unknown-cross-room", let original = bound {
-              let next = LiveInteractionContext(
-                identity: original.identity, accountMid: original.accountMid,
-                roomID: 6001, anchorID: 900011, generation: original.generation &+ 1)
-              await self.interaction.bind(next)
-              guard self.active, !Task.isCancelled, self.interaction.lifetime.matches(next) else {
-                return
-              }
-              self.room = LiveRoomInfo(
-                roomID: 6001, anchorID: 900011, anchorName: "另一位示例主播", status: .live,
-                title: "切换房间后的待核对记录")
-              self.interactionContext = next
-              self.ui.anchorName = "另一位示例主播"
-              self.ui.bind(next)
-            } else {
-              self.interactionContext = bound
-            }
-            if let bound = self.interactionContext, self.interaction.lifetime.matches(bound) {
-              self.ui.anchorName = self.room?.anchorName ?? room.anchorName
-              self.ui.bind(bound)
-            }
-            for event in LiveChatPacket.decode(
-              try
-                (LiveSessionFixture.uiScenes.contains(scene)
-                ? LiveChatFixture.presentationFrame()
-                : LiveChatFixture.frame(includeDeletion: scene == "sc-deleted"))
-            ).events { await self.handle(event) }
-            for text in messages { self.chat.add(user: "", text: text, kind: .notice) }
-            self.chat.setConnected(true)
-            if let bound = self.interactionContext {
-              await self.ui.configureScene(scene, expected: bound)
-            }
-          } catch { self.chat.add(user: "", text: error.localizedDescription, kind: .notice) }
-        }
-        return
-      }
-    #endif
     load(quality: requestedQuality, refreshRoom: true)
     startChat()
   }
@@ -294,10 +167,6 @@ import ManpingCore
     danmakuFlushTask = nil
     danmakuAggregator.reset()
     chatClient.disconnect()
-    interactionContext = nil
-    ui.retire()
-    let retired = interaction.lifetime.retire()
-    Task { await interaction.shutdown(lifetimeRevision: retired) }
     watchdog?.invalidate()
     watchdog = nil
     errorObservation = nil
@@ -353,12 +222,7 @@ import ManpingCore
             self.chatTask = nil
             self.chatClient.disconnect()
             self.chat.reset()
-            self.chatReducer = LiveChatReducer()
             self.danmakuAggregator.reset()
-            self.interactionContext = nil
-            self.ui.retire()
-            let retired = self.interaction.lifetime.retire()
-            await self.interaction.shutdown(lifetimeRevision: retired)
             guard self.active, current == self.generation, !Task.isCancelled else { return }
             self.room = room
             self.startChat()
@@ -599,7 +463,7 @@ import ManpingCore
   /// failures, fallback hosts and reconnects. Old generations may only clear their own state.
   private func startChat() {
     guard !usesFixtures, active else { return }
-    // 低流量模式不建立 chat WebSocket：弹幕、礼物与心跳走同一条连接，断开即可省下全部流量。
+    // 低流量模式不建立 chat WebSocket：弹幕与心跳走同一条连接，断开即可省下全部流量。
     guard !LowDataPolicy.skipLiveChat(
       MacSettings.load(from: PerformanceEnvironment.defaults),
       systemLowData: SystemNetworkState.shared.lowDataMode
@@ -618,14 +482,9 @@ import ManpingCore
             self.chat.setConnected(false)
             self.chatIdentity = nil
             self.chatAccountMid = nil
-            self.interactionContext = nil
-            self.ui.retire()
             self.chat.reset()
             self.danmakuAggregator.reset()
-            let retired = self.interaction.lifetime.retire()
-            await self.interaction.shutdown(lifetimeRevision: retired)
             guard self.active, !Task.isCancelled else { return }
-            self.chatReducer = LiveChatReducer()
             self.startChat()
           }
         }
@@ -668,18 +527,6 @@ import ManpingCore
           continue
         }
         do {
-          guard let resolved = self.room else { return }
-          let context = LiveInteractionContext(
-            identity: identity, accountMid: account, roomID: resolved.roomID,
-            anchorID: resolved.anchorID, generation: current)
-          self.interactionContext = context
-          let lifetimeRevision = self.interaction.lifetime.revision
-          await self.interaction.bind(context, lifetimeRevision: lifetimeRevision)
-          guard self.active, !Task.isCancelled, self.chatGeneration == current,
-            self.interaction.lifetime.matches(context)
-          else { return }
-          self.ui.anchorName = resolved.anchorName
-          self.ui.bind(context)
           let endpoint = try await LiveChatSession.endpoint(
             budget: budget,
             load: { try await service.liveChatEndpoint(roomID: room, expectedIdentity: identity) },
@@ -754,15 +601,9 @@ import ManpingCore
   }
 
   private func handle(_ event: LiveChatEvent) async {
-    if let context = interactionContext {
-      do { try await interaction.receive([event], expected: context) } catch { return }
-      guard active, interactionContext == context else { return }
-    }
     #if DEBUG
       chatEvents += 1
     #endif
-    guard let event = chatReducer.ingest(event, now: Date().timeIntervalSince1970) else { return }
-    ui.receive(event)
     switch event {
     case .connected:
       // A chat reconnect must not join votes from before and after the connection boundary.
@@ -772,33 +613,6 @@ import ManpingCore
       chat.add(message, accountMid: chatAccountMid)
       // The side panel keeps every original line. Only the overlay enters the media-clock batch.
       if !ended { danmakuAggregator.ingest(message, at: player.mediaClock) }
-    case .superChat(let message):
-      let user = message.user
-      let text = message.text
-      let price = message.price
-      chat.add(
-        user: user, text: text, kind: .superChat(price), serverID: message.id, uid: message.uid)
-    case .gift(let gift):
-      guard interactionSettings.giftMessages else { return }
-      chat.add(
-        user: gift.user, text: "赠送 \(gift.name) ×\(gift.count)", kind: .gift,
-        group: gift.aggregationID, uid: gift.uid, gift: gift)
-    case .guardPurchase(let guardMessage):
-      chat.add(
-        user: guardMessage.user, text: "开通大航海 ×\(guardMessage.count)",
-        kind: .guardPurchase(guardMessage.level))
-    case .superChatDeleted(let ids):
-      chat.removeSuperChats(ids)
-    case .like(let notice):
-      if interactionSettings.interactNotices, let name = notice.data["uname"].string {
-        chat.add(user: "", text: name + " 点了赞", kind: .notice)
-      }
-    case .entrance(let notice):
-      if interactionSettings.interactNotices, let name = notice.data["uname"].string {
-        chat.add(user: "", text: name + " 进入直播间", kind: .notice)
-      }
-    case .moderation, .lottery, .redPocket:
-      if let context = interactionContext { await ui.sync(context) }
     case .watched(let value):
       if watched != value { watched = value }
     case .online(let value):

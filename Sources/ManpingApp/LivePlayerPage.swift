@@ -2,27 +2,18 @@ import AppKit
 import ManpingCore
 import SwiftUI
 
-/// In-app live room: the stream on the left; room information and live chat on the right.
+/// In-app live room (view-only): the stream on the left; room information and live chat on the right.
 struct LivePlayerPage: View {
   @ObservedObject var model: AppModel
   @ObservedObject var live: LivePlaybackModel
   @ObservedObject private var player: PlayerModel
-  @ObservedObject private var interaction: LiveInteractionModel
   @StateObject private var chrome = PlayerChromeState()
   @State private var danmakuSettingsShown = false
   @State private var stageWidth: CGFloat = 900
   @AppStorage(PlayerPreferences.sidebarHiddenKey) private var storedSidebarHidden = false
-  @State private var fixtureSidebarHidden = DebugUIFixtures.livePresentation?.sidebarHidden ?? false
   private var sidebarHidden: Bool {
-    get { DebugUIFixtures.usesLiveSceneMemory ? fixtureSidebarHidden : storedSidebarHidden }
-    nonmutating set {
-      if DebugUIFixtures.usesLiveSceneMemory {
-        fixtureSidebarHidden = newValue
-        PerformanceEnvironment.defaults.set(newValue, forKey: PlayerPreferences.sidebarHiddenKey)
-      } else {
-        storedSidebarHidden = newValue
-      }
-    }
+    get { storedSidebarHidden }
+    nonmutating set { storedSidebarHidden = newValue }
   }
   private var sidebarBinding: Binding<Bool> {
     Binding(get: { sidebarHidden }, set: { sidebarHidden = $0 })
@@ -31,14 +22,12 @@ struct LivePlayerPage: View {
   @Environment(\.immersivePlayback) private var immersive
   @State private var volumeShown = false
   @State private var tab: Tab = .chat
-  @State private var fixtureApplied = false
   @State private var shortcutRegistration = UUID()
   @Environment(\.colorScheme) private var scheme
 
   init(model: AppModel, live: LivePlaybackModel) {
     self.model = model; self.live = live
     _player = ObservedObject(wrappedValue: live.player)
-    _interaction = ObservedObject(wrappedValue: live.ui)
   }
 
   private enum Tab: String { case chat = "弹幕", info = "主播" }
@@ -49,34 +38,8 @@ struct LivePlayerPage: View {
     } panel: {
       sidePanel
     }
-    .modifier(LiveInteractionHost(model: model, interaction: interaction))
-    .onAppear {
-      #if DEBUG
-        if live.usesFixtures, !fixtureApplied, let scene = DebugUIFixtures.liveScene {
-          fixtureApplied = true
-          sidebarHidden = DebugUIFixtures.livePresentation?.sidebarHidden ?? false
-          if scene == "anchor-tab" { tab = .info }
-          if ["fullscreen", "fullscreen-unknown"].contains(scene) {
-            model.togglePlayerFullScreen()
-          }
-        }
-      #endif
-      updateComposerVisibility()
-      installPlaybackShortcuts()
-    }
+    .onAppear { installPlaybackShortcuts() }
     .onChange(of: live.roomID) { _, _ in installPlaybackShortcuts() }
-    .task {
-      for await _ in NotificationCenter.default.messages(for: UserDefaults.DidChangeMessage.self) {
-        if DebugUIFixtures.usesLiveSceneMemory {
-          fixtureSidebarHidden = PerformanceEnvironment.defaults.bool(
-            forKey: PlayerPreferences.sidebarHiddenKey)
-        }
-      }
-    }
-    .onChange(of: sidebarHidden) { _, _ in updateComposerVisibility() }
-    .onChange(of: immersive) { _, _ in updateComposerVisibility() }
-    .onChange(of: model.detachedPanelShown) { _, _ in updateComposerVisibility() }
-    .onChange(of: tab) { _, _ in updateComposerVisibility() }
     // The one toolbar above the page (the main window's, or the standalone window's).
     // A room that never loaded has no known state; the error card speaks for it.
     .pageToolbar(title: live.room?.title ?? "直播间", subtitle: audienceSubtitle,
@@ -98,11 +61,7 @@ struct LivePlayerPage: View {
   private func installPlaybackShortcuts() {
     model.playbackPageShortcuts = PlaybackPageShortcutActions(
       registrationID: shortcutRegistration, mediaID: "live:\(live.roomID)",
-      toggleInfo: { selectShortcutTab(.info) }, toggleComments: { selectShortcutTab(.chat) },
-      like: {
-        if interaction.canInteract { interaction.like() } else { model.showingLogin = true }
-      },
-      composeDanmaku: { interaction.requestCompose() })
+      toggleInfo: { selectShortcutTab(.info) }, toggleComments: { selectShortcutTab(.chat) })
   }
   /// The current tab's key collapses the column; another tab's key opens the column on that tab.
   private func selectShortcutTab(_ target: Tab) {
@@ -119,7 +78,6 @@ struct LivePlayerPage: View {
       sidebarHidden = false
     }
     tab = target
-    updateComposerVisibility()
   }
   /// 独立窗口: the column shows while `detachedPanelShown`; elsewhere the toolbar's state rules.
   private var panelShown: Bool {
@@ -160,13 +118,6 @@ struct LivePlayerPage: View {
   /// Paused or a popover open: the controls stay up.
   private var controlsPinned: Bool {
     model.usesUIFixtures || live.ended || player.paused || volumeShown || danmakuSettingsShown
-      || interaction.pinned
-  }
-  private func updateComposerVisibility() {
-    interaction.sidebarComposerVisible = !immersive && panelShown && tab == .chat
-  }
-  private var barInputVisible: Bool {
-    !model.compactPlayer && (immersive || !panelShown || tab == .info)
   }
   private var controlBarPosition: PlayerControlBarPosition {
     PlayerControlBarPosition(settings: model.appSettings)
@@ -189,13 +140,6 @@ struct LivePlayerPage: View {
             .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 30)
             .environment(\.colorScheme, .dark).floatingGlassPanel(radius: Theme.Radius.lg, readingTint: .black.opacity(0.35))
             .padding(controlBarPosition == .top ? 84 : 16).transition(.opacity)
-        }
-      }
-      .overlay { if !model.compactPlayer { LiveInteractionOverlay(interaction: interaction) } }
-      .overlay(alignment: .bottomTrailing) {
-        if barInputVisible {
-          LiveGiftResultCards(interaction: interaction).frame(width: min(360, stageWidth - 24))
-            .padding(.bottom, controlBarPosition == .top ? 12 : 96).padding(.trailing, 12)
         }
       }
       .animation(.easeOut(duration: 0.2), value: live.reconnecting)
@@ -241,38 +185,11 @@ struct LivePlayerPage: View {
     return PlayerControlPanel(chrome: chrome, position: controlBarPosition) {
       PlayerBarRow(model: model, player: player, layout: layout, page: barPage,
         danmakuShown: $danmakuSettingsShown, networkShown: .constant(false), volumeShown: $volumeShown,
-        composeShown: $interaction.composeShown,
-        input: barInputVisible
-          ? {
-            AnyView(
-              HStack(spacing: 6) {
-                LiveComposer(
-                  interaction: interaction, settings: model.settingsModel,
-                  login: { model.showingLogin = true }, compact: true, giftModel: model
-                ).frame(width: 220)
-                if interaction.settings.liveEffective.giftMessages {
-                  Button {
-                    interaction.open(.gifts, from: "bar-gifts")
-                  } label: {
-                    Image(systemName: "gift")
-                  }
-                  .buttonStyle(PlayerControlButtonStyle(size: 28)).help("送礼物")
-                  .modifier(LivePanelPopover(panel: .gifts, anchor: "bar-gifts", model: model, interaction: interaction))
-                }
-                LiveLikeButton(interaction: interaction)
-              }.frame(width: 292))
-          } : nil,
-        stretchInput: false, externalComposePopover: true, inputWidth: 292,
+        composeShown: .constant(false),
+        input: nil, externalComposePopover: false, inputWidth: 0,
         extraMenu: {
           AnyView(Group {
-              if !model.compactPlayer {
-                Button("发弹幕") { interaction.requestCompose() }
-                if interaction.settings.liveEffective.giftMessages {
-                  Button("送礼物") { interaction.open(.gifts, from: nil) }
-                }
-                Button("点赞") { interaction.like() }
-              }
-              if let url = webURL { Button("在浏览器中打开") { model.openWebURL(url) } }
+            if let url = webURL { Button("在浏览器中打开") { model.openWebURL(url) } }
           })
         }) {
         PlayerPlayButton(paused: player.paused) { player.togglePause() }
@@ -334,17 +251,10 @@ struct LivePlayerPage: View {
       switch tab {
       case .chat:
         LiveChatStatusRow(
-          chat: live.chat, online: onlineCount, watched: live.watched, likes: interaction.roomLikes,
+          chat: live.chat, online: onlineCount, watched: live.watched,
           unavailable: chatUnavailable)
         Hairline()
-        LiveSuperChatStrip(interaction: interaction)
-        LiveChatList(
-          chat: live.chat, unavailable: chatUnavailable, reply: { interaction.reply(to: $0) })
-        LiveGiftResultCards(interaction: interaction)
-        Hairline()
-        LiveComposer(
-          interaction: interaction, settings: model.settingsModel,
-          login: { model.showingLogin = true }, giftModel: model)
+        LiveChatList(chat: live.chat, unavailable: chatUnavailable)
       case .info: ScrollView { information.padding(18).frame(maxWidth: .infinity, alignment: .topLeading) }
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -492,7 +402,6 @@ private struct LiveChatStatusRow: View {
   @ObservedObject var chat: LiveChatModel
   let online: Int64?
   let watched: Int64?
-  let likes: Int64?
   var unavailable = false
   @Environment(\.colorScheme) private var scheme
   var body: some View {
@@ -508,7 +417,6 @@ private struct LiveChatStatusRow: View {
     var parts: [String] = []
     if let online { parts.append("\(LivePlayerPage.people(online)) 在线") }
     if let watched { parts.append("\(LivePlayerPage.people(watched)) 看过") }
-    if let likes { parts.append("\(LivePlayerPage.people(likes)) 点赞") }
     return parts.isEmpty
       ? (chat.connected ? "已连接" : unavailable ? "弹幕未连接" : "正在连接弹幕…")
       : parts.joined(separator: " · ")
@@ -520,7 +428,6 @@ private struct LiveChatStatusRow: View {
 struct LiveChatList: View {
   @ObservedObject var chat: LiveChatModel
   var unavailable = false
-  var reply: (LiveDanmakuReply) -> Void = { _ in }
   @State private var position = ScrollPosition(edge: .bottom)
   @State private var atBottom = true
   /// Lines that arrived while the reader was away from the bottom.
@@ -587,6 +494,6 @@ struct LiveChatList: View {
   }
 
   private func lineView(_ line: LiveChatModel.Line) -> some View {
-    LiveRichChatRow(line: line, reply: reply)
-    }
+    LiveRichChatRow(line: line)
   }
+}

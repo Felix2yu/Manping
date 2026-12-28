@@ -591,43 +591,13 @@ public actor BiliService {
     }?.value ?? ""
   }
 
-  /// Caller-owned identity boundary for live requests, including preparation awaits.
+  /// Caller-owned identity boundary for the read-only live danmaku endpoint.
   public func liveRequest(
     _ route: LiveRoute, fields: [String: String] = [:],
-    expectedIdentity: AuthSnapshot, gate: LiveMutationGate = LiveMutationGate()
+    expectedIdentity: AuthSnapshot
   ) async throws -> LiveEnvelope {
-    let prepared = try await prepareLiveRequest(
-      route, fields: fields, expectedIdentity: expectedIdentity, gate: gate)
-    return try await executeLiveRequest(prepared)
-  }
-
-  func prepareLiveRequest(
-    _ route: LiveRoute, fields: [String: String] = [:],
-    expectedIdentity: AuthSnapshot, gate: LiveMutationGate = LiveMutationGate()
-  ) async throws -> LivePreparedRequest {
     try checkRESTIdentity(expectedIdentity)
-    guard gate.allows(route) else { throw LiveRouteError.mutationClosed(route) }
-    var (query, body) = try route.fields(fields, timestamp: Int64(now().timeIntervalSince1970))
-    // Fail missing login/CSRF before device or WBI preparation can send anything.
-    let cookies = jar.matching(route.url, now: now())
-    if route.isMutation {
-      guard cookies.contains(where: { $0.name == "SESSDATA" && !$0.value.isEmpty }) else {
-        throw LiveRouteError.missingWebIdentity
-      }
-      guard let csrf = cookies.first(where: { $0.name == "bili_jct" && !$0.value.isEmpty })?.value
-      else { throw AuthFailure.missingCSRF }
-      switch route.csrf {
-      case .none: break
-      case .query: query["csrf"] = csrf
-      case .form: body["csrf"] = csrf
-      case .formBoth:
-        body["csrf"] = csrf
-        body["csrf_token"] = csrf
-      }
-      for key in ["uid"] where fields[key] != nil {
-        guard fields[key] == accountMid().map(String.init) else { throw CancellationError() }
-      }
-    }
+    let (query, _) = try route.fields(fields, timestamp: Int64(now().timeIntervalSince1970))
     await ensureDeviceCookies()
     try checkRESTIdentity(expectedIdentity)
     var target = URLComponents(url: route.url, resolvingAgainstBaseURL: false)!
@@ -641,26 +611,13 @@ public actor BiliService {
       target.queryItems = query.keys.sorted().map { URLQueryItem(name: $0, value: query[$0]) }
     }
     var outgoing = request(target.url!)
-    outgoing.httpMethod = route.method
+    outgoing.httpMethod = "GET"
     outgoing.setValue("https://live.bilibili.com", forHTTPHeaderField: "Origin")
     outgoing.setValue("https://live.bilibili.com/", forHTTPHeaderField: "Referer")
-    if route.isMutation, !body.isEmpty {
-      outgoing.httpBody = AppForm.encoded(body)
-      outgoing.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-    }
     try checkRESTIdentity(expectedIdentity)
-    return LivePreparedRequest(request: outgoing, identity: expectedIdentity)
-  }
-
-  func executeLiveRequest(
-    _ prepared: LivePreparedRequest, beforeSend: @escaping @Sendable () throws -> Void = {}
-  ) async throws -> LiveEnvelope {
-    try checkRESTIdentity(prepared.identity)
-    try beforeSend()
     let response = try await send(
-      prepared.request, epoch: prepared.identity.epoch, receiveCookies: false,
-      beforeSend: beforeSend)
-    try checkRESTIdentity(prepared.identity)
+      outgoing, epoch: expectedIdentity.epoch, receiveCookies: false)
+    try checkRESTIdentity(expectedIdentity)
     return try LiveEnvelope.parse(response.body)
   }
 

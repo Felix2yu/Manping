@@ -216,9 +216,10 @@ final class LiveChatClientTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(socket.sentCount, 1)
     XCTAssertTrue(socket.isCancelled)
   }
-  func testReconnectDuplicateBroadcastsAreReducedOnce() async throws {
-    let gift = try XCTUnwrap(LiveChatPacket.packets(LiveChatFixture.frame()).dropFirst().first).body
-    let frame = LiveChatPacket.encode(.message, body: gift)
+  func testReconnectDuplicateBroadcastsAreDelivered() async throws {
+    let body = try XCTUnwrap(
+      #"{"cmd":"DANMU_MSG","info":[[0,1,25,0],"hi",[1,"u"]]}"#.data(using: .utf8))
+    let frame = LiveChatPacket.encode(.message, body: body)
     let factory = ScriptLiveFactory(
       (0..<2).map { _ in
         ScriptLiveSocket([
@@ -228,10 +229,8 @@ final class LiveChatClientTests: XCTestCase, @unchecked Sendable {
     let client = client(factory)
     let result = await drain(
       client.connect(endpoint, budget: LiveChatBudget(limit: 2), isIdentityCurrent: { true }))
-    var reducer = LiveChatReducer()
-    let reduced = result.0.compactMap { reducer.ingest($0, now: 1) }
-    XCTAssertEqual(reduced.filter { if case .gift = $0 { true } else { false } }.count, 2)
-    XCTAssertEqual(result.0.filter { if case .gift = $0 { true } else { false } }.count, 4)
+    let danmaku = result.0.filter { if case .danmaku = $0 { true } else { false } }
+    XCTAssertEqual(danmaku.count, 2)
   }
   func testBudgetZeroAndEmptyHostsDoNotCrash() async {
     let factory = ScriptLiveFactory([])

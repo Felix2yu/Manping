@@ -3,9 +3,6 @@ import Foundation
 // Synthetic layout and protocol samples. Never contact a real room or account.
 public enum M5LiveFixture {
   public static func response(path: String, parameters: [String: String] = [:]) -> Data? {
-    if let route = LiveRoute.allCases.first(where: { $0.path == path && !$0.isMutation }) {
-      return try? LiveContractFixture.sample(route)
-    }
     let page = Int(parameters["page"] ?? "1") ?? 1
     let data: [String: Any]
     switch path {

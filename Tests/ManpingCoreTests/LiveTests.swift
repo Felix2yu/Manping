@@ -139,13 +139,20 @@ final class LiveTests: XCTestCase {
     XCTAssertTrue(LiveChatPacket.decode(Data([0, 0, 0, 5])).events.isEmpty)
   }
 
-  func testCommandSuffixesAndGiftsParse() {
+  func testCommandSuffixesParseAndNonViewEventsAreIgnored() {
     XCTAssertEqual(LiveChatPacket.event(["cmd": "DANMU_MSG:4:0:2:2:2:0", "info": [[0, 1, 25, 0], "hi", [1, "u"]]]),
       [.danmaku(LiveDanmaku(uid: 1, user: "u", text: "hi", color: 0xffffff))])
-    XCTAssertEqual(LiveChatPacket.event(["cmd": "SEND_GIFT", "data": ["uname": "u", "giftName": "小心心", "num": 3]]),
-      [.gift(LiveGiftMessage(user: "u", name: "小心心", count: 3, raw: LiveChatPacket.value(["uname": "u", "giftName": "小心心", "num": 3])))])
     XCTAssertEqual(LiveChatPacket.event(["cmd": "ONLINE_RANK_COUNT", "data": ["count": 6281, "online_count": 6290]]), [.online(6290)])
+    XCTAssertTrue(LiveChatPacket.event(["cmd": "SEND_GIFT", "data": ["uname": "u", "giftName": "小心心", "num": 3]]).isEmpty)
     XCTAssertTrue(LiveChatPacket.event(["cmd": "UNKNOWN"]).isEmpty)
+  }
+
+  func testChatHistoryDedupsRepeatedDanmakuIDs() {
+    var history = LiveChatHistory()
+    history.add(user: "u", text: "hi", kind: .danmaku, danmakuID: "dm-1")
+    history.add(user: "u", text: "hi", kind: .danmaku, danmakuID: "dm-1")
+    history.add(user: "u", text: "hi", kind: .danmaku, danmakuID: "dm-2")
+    XCTAssertEqual(history.lines.map(\.danmakuID), ["dm-1", "dm-2"])
   }
 
   // MARK: Live danmaku timeline

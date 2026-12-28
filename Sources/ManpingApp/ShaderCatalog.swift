@@ -10,6 +10,8 @@ struct ShaderPreset: Identifiable {
   }
 
 }
+/// Presets here are mirrored by `scripts/shader_allowlist.json`, which prunes unreferenced
+/// shader sources from the shipped app bundle (while keeping them in the repo for scripts).
 enum ShaderCatalog {
   static let supportsWideBindings: Bool = {
     let manifest: URL

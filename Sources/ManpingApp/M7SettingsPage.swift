@@ -14,7 +14,6 @@ extension MacSettingGroup {
     case .interface: "paintpalette"
     case .playback: "play.rectangle"
     case .danmaku: "text.bubble"
-    case .live: "dot.radiowaves.left.and.right"
     case .network: "network"
     case .controls: "switch.2"
     case .download: "arrow.down.circle"
@@ -197,7 +196,7 @@ final class SettingsSelection: ObservableObject {
     window.isRestorable = false
     window.tabbingMode = .disallowed
     window.center()
-    if !DebugUIFixtures.usesLiveSceneMemory { window.setFrameAutosaveName("SettingsWindow") }
+    window.setFrameAutosaveName("SettingsWindow")
     return window
   }
 }
@@ -687,13 +686,7 @@ private struct SettingsGroupSection: View {
   }
 
   @ViewBuilder private func row(for descriptor: MacSettingDescriptor) -> some View {
-    if descriptor.key == .livePaidConfirmThreshold {
-      paidConfirmRow(descriptor)
-    } else {
-      SettingRow(settings: settings, descriptor: descriptor, card: true)
-        .disabled(group == .live && descriptor.section == "画面特效"
-          && settings.values.bool(.livePureMode))
-    }
+    SettingRow(settings: settings, descriptor: descriptor, card: true)
   }
 
   private var openModeRow: some View {
@@ -704,24 +697,6 @@ private struct SettingsGroupSection: View {
         ForEach(MacOpenMode.allCases, id: \.self) { Text($0.title).tag($0) }
       }.labelsHidden()
     }
-  }
-
-  private func paidConfirmRow(_ descriptor: MacSettingDescriptor) -> some View {
-    SettingsCardRow(title: descriptor.title, detail: descriptor.detail, controlWidth: 130) {
-      HStack {
-        TextField(
-          "额外确认阈值",
-          value: Binding(
-            get: { settings.values.number(.livePaidConfirmThreshold) / 100 },
-            set: { value in
-              guard value.isFinite else { return }
-              settings.set(.livePaidConfirmThreshold, .number(min(1_000_000_000, max(0, (value * 100).rounded()))))
-            }), format: .number.precision(.fractionLength(0...2)), prompt: Text("100")
-        ).labelsHidden().multilineTextAlignment(.trailing).frame(width: 80)
-        Text("电池")
-      }
-    }
-    .disabled(!settings.values.bool(.liveAllowPaidGifts))
   }
 
   @ViewBuilder private func trailingRows(_ section: String) -> some View {

@@ -283,7 +283,7 @@ import SwiftUI
           index += 2
           continue
         }
-        if ["--ui-live-area", "--ui-live-sort", "--ui-live-scene"].contains(args[index]), index + 1 < args.count {
+        if ["--ui-live-area", "--ui-live-sort"].contains(args[index]), index + 1 < args.count {
           index += 2; continue
         }
         if ["--ui-playback-report", "--ui-report-seconds", "--ui-report-actions"].contains(args[index]), index + 1 < args.count {
@@ -323,16 +323,6 @@ import SwiftUI
       index += 1
     }
     do {
-      #if DEBUG
-        if let scene = DebugUIFixtures.liveScene {
-          guard LiveSessionFixture.scenes.contains(scene) else {
-            throw DiagnosticArguments.Failure.invalid("--ui-live-scene")
-          }
-          if DebugUIFixtures.livePresentation?.opensLiveSettings == true {
-            launchPage = "settings:live"
-          }
-        }
-      #endif
       try PerformanceOptions.validate()
       if let page = PerformanceOptions.scrollPage {
         switch page {
@@ -345,12 +335,9 @@ import SwiftUI
       }
       if PerformanceOptions.requested { skipAuthentication = true; launchTheme = .dark }
       options = try DiagnosticArguments(diagnosticArgs)
-      if let launchPage,
-        !model.configureLaunchPage(launchPage == "settings:live" ? "settings" : launchPage)
-      {
+      if let launchPage, !model.configureLaunchPage(launchPage) {
         throw DiagnosticArguments.Failure.invalid("--ui-page")
       }
-      if launchPage == "settings:live" { model.launchSettingsGroup = .live }
     } catch {
       // Do not echo argv: media URLs may contain signatures.
       model.error = "Invalid diagnostic arguments"
@@ -424,7 +411,7 @@ import SwiftUI
     // The original MainWindow only persists its bounds, so keep just the frame.
     window.isRestorable = false
     window.center()
-    if !DebugUIFixtures.usesLiveSceneMemory, launchWindowSize == nil,
+    if launchWindowSize == nil,
       !(options.requested && options.flags.contains("--fixed-viewport"))
     {
       window.setFrameAutosaveName("MainWindow")
@@ -452,11 +439,6 @@ import SwiftUI
       else { model.openSettings(group) }
       return SettingsWindowController.shared.window
     }
-    #if DEBUG
-    if DebugUIFixtures.liveScene?.hasPrefix("settings-") == true, let launchWindowSize {
-      settingsWindow?.setContentSize(launchWindowSize)
-    }
-    #endif
     #if DEBUG
       if let index = args.firstIndex(of: "--ui-playback-report"), index + 1 < args.count {
         let seconds = args.firstIndex(of: "--ui-report-seconds").flatMap { args.indices.contains($0 + 1) ? Double(args[$0 + 1]) : nil } ?? 25
@@ -784,10 +766,6 @@ import SwiftUI
     item("视频评论（C）", #selector(runShortcut(_:)), "", none, in: playback).tag = PlaybackShortcut.allCases.firstIndex(of: .comments)!
     item("分享 / 双击复制链接（V）", #selector(runShortcut(_:)), "", none, in: playback).tag = PlaybackShortcut.allCases.firstIndex(of: .share)!
     item("发弹幕（Enter）", #selector(runShortcut(_:)), "", none, in: playback).tag = PlaybackShortcut.allCases.firstIndex(of: .composeDanmaku)!
-    playback.addItem(.separator())
-    item("发弹幕", #selector(composeLiveDanmaku), in: playback)
-    item("送礼物", #selector(openLiveGifts), in: playback)
-    item("点赞", #selector(likeLiveRoom), in: playback)
     // 窗口
     let windows = top("窗口")
     item("最小化", #selector(NSWindow.performMiniaturize(_:)), "m", in: windows, own: false)
@@ -923,9 +901,6 @@ import SwiftUI
         ?? window?.styleMask.contains(.fullScreen) ?? false
       item.title = full ? "退出全屏幕" : "进入全屏幕"
       return window != nil
-    case #selector(composeLiveDanmaku), #selector(openLiveGifts), #selector(likeLiveRoom):
-      guard let live = model.livePlayback, !model.compactPlayer else { return false }
-      return action != #selector(openLiveGifts) || live.ui.settings.liveEffective.giftMessages
     case #selector(runShortcut(_:)):
       let choices = PlaybackShortcut.allCases
       return choices.indices.contains(item.tag) && canPerformShortcut(choices[item.tag], in: NSApp.keyWindow)
@@ -984,20 +959,6 @@ import SwiftUI
   @objc private func openHistory() { model.go(to: .history) }
   @objc private func openMessages() { model.go(to: .page(.message)) }
   @objc private func saveVideoScreenshot() { model.takePlayerScreenshot() }
-  @objc private func composeLiveDanmaku() {
-    guard !model.compactPlayer else { return }
-    model.livePlayback?.ui.requestCompose()
-  }
-  @objc private func openLiveGifts() {
-    guard !model.compactPlayer, let live = model.livePlayback,
-      live.ui.settings.liveEffective.giftMessages
-    else { return }
-    live.ui.panel = .gifts
-  }
-  @objc private func likeLiveRoom() {
-    guard !model.compactPlayer else { return }
-    model.livePlayback?.ui.like()
-  }
   /// The key window shows only the app's own content: the main window or one of its player
   /// surfaces. Keys that act nowhere there would fall through to AppKit and beep, so the
   /// keyboard router consumes them instead.

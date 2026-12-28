@@ -876,7 +876,6 @@ import WebKit
     let previous = appSettings
     let systemLowData = SystemNetworkState.shared.lowDataMode
     appSettings = settings
-    LiveInteractionPreferences.shared.update(settings)
     if previous.bool(.dockBadge) != settings.bool(.dockBadge) { updateDockBadge() }
     watchActivity.indexesSpotlight = settings.bool(.spotlightIndex)
     if previous.bool(.spotlightIndex), !settings.bool(.spotlightIndex) {

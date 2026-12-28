@@ -15,7 +15,7 @@ private func exactCodingKeys(in decoder: any Decoder) throws -> Set<String> {
 
 /// The categories of the settings window, in sidebar order.
 public enum MacSettingGroup: String, CaseIterable, Sendable {
-  case general = "通用", interface = "用户界面", playback = "播放", danmaku = "弹幕", live = "直播", network = "网络"
+  case general = "通用", interface = "用户界面", playback = "播放", danmaku = "弹幕", network = "网络"
   case controls = "控制", download = "下载与截图", notifications = "通知", privacy = "隐私", ai = "AI", advanced = "高级"
 }
 
@@ -73,11 +73,6 @@ public enum MacSettingKey: String, CaseIterable, Sendable {
   case reportProgress = "Manping.reportProgress", spotlightIndex = "Manping.spotlightIndex", autoSkipClips = "Manping.autoSkipClips"
   case historySync = "Manping.historySync", historyServer = "Manping.historyServer"
   case liveText = "Manping.liveText"
-  case liveAllowPaidGifts = "Manping.liveAllowPaidGifts", livePaidConfirmThreshold = "Manping.livePaidConfirmThreshold"
-  case liveHideGifting = "Manping.liveHideGifting", livePureMode = "Manping.livePureMode"
-  case liveGiftEffects = "Manping.liveGiftEffects", liveGuardEffects = "Manping.liveGuardEffects"
-  case liveSuperChatEffects = "Manping.liveSuperChatEffects", liveLotteryBanner = "Manping.liveLotteryBanner"
-  case liveInteractNotices = "Manping.liveInteractNotices"
   case volume = "Manping.defaultVolume", danmakuEnabled = "Manping.danmakuEnabled", danmakuFontSize = "Manping.danmakuFontSize"
   case liveDanmakuAggregation = "Manping.liveDanmakuAggregation"
   case liveDanmakuAggregationWindow = "Manping.liveDanmakuAggregationWindow"
@@ -268,15 +263,6 @@ public enum MacSettingsCatalog {
     .init(.liveDanmakuAggregationWindow, .danmaku, "显示与屏蔽", "重复弹幕统计窗口", "0.5–60 秒；合并弹幕按媒体时间分段计数，窗口结束后重新计数，暂停时不会因等待而过期。", .number(0.5...60, step: 0.5), .number(1)),
     .init(.liveDanmakuAggregationSimilarity, .danmaku, "显示与屏蔽", "相似弹幕合并阈值", "50%–100%；文本相似度达到该比例的普通滚动弹幕会合并为一条，100% 表示只合并完全相同的弹幕。", .number(0.5...1, step: 0.05), .number(0.8)),
     // 直播
-    .init(.livePureMode, .live, "纯享", "纯享模式", "一键关闭下面所有特效和横幅，只看直播画面和弹幕。聊天栏照常显示文字。", .toggle, .bool(false)),
-    .init(.liveGiftEffects, .live, "画面特效", "礼物特效", "画面左下角滑入的送礼提示与连击数。", .toggle, .bool(true)),
-    .init(.liveGuardEffects, .live, "画面特效", "上舰特效", "开通舰长、提督、总督时的提示。", .toggle, .bool(true)),
-    .init(.liveSuperChatEffects, .live, "画面特效", "醒目留言特效", "新醒目留言在画面上的弹出；侧栏的醒目留言条不受影响。", .toggle, .bool(true)),
-    .init(.liveLotteryBanner, .live, "画面特效", "抽奖与红包横幅", "天选时刻、人气红包在画面顶部的横幅。", .toggle, .bool(true)),
-    .init(.liveInteractNotices, .live, "画面特效", "点赞与进场提示", "聊天栏里的「点了赞」「进入直播间」等提示。", .toggle, .bool(true)),
-    .init(.liveHideGifting, .live, "送礼", "屏蔽送礼", "隐藏礼物按钮、聊天栏里的礼物消息和礼物特效。直播间侧栏最下方有同一个开关。", .toggle, .bool(false)),
-    .init(.liveAllowPaidGifts, .live, "送礼", "允许送付费礼物", "默认关闭。打开后可以用电池送礼，每次都要在确认框里核对金额；礼物送出后不能退回。", .toggle, .bool(false)),
-    .init(.livePaidConfirmThreshold, .live, "送礼", "单次超过以下金额时需要额外勾选确认", "", .number(0...1_000_000_000, step: 100), .number(10000)),
     // 网络
     .init(.lowDataMode, .network, "流量", "低流量模式", "连接开启低数据模式的 Wi‑Fi（如热点）时自动启用；也可打开此项手动强制启用。封面按小图加载、视频最高 720P，并关闭多节点同时缓冲。", .toggle, .bool(false)),
     .init(.cdnAuto, .network, "节点优选", "自动选择最快的节点", "播放前测速候选节点并选用最快的一个，结果按网络记住。", .toggle, .bool(true)),
@@ -617,30 +603,5 @@ public enum M7MomentNotificationPolicy {
       remembered.append(id)
     }
     return (notifications, remembered)
-  }
-}
-
-public struct LiveEffectiveSettings: Sendable, Equatable {
-  public let giftMessages: Bool
-  public let giftEffects: Bool
-  public let guardEffects: Bool
-  public let superChatEffects: Bool
-  public let lotteryBanner: Bool
-  public let interactNotices: Bool
-  public init(_ settings: MacSettings) {
-    let effects = !settings.bool(.livePureMode)
-    giftMessages = !settings.bool(.liveHideGifting)
-    giftEffects = effects && giftMessages && settings.bool(.liveGiftEffects)
-    guardEffects = effects && settings.bool(.liveGuardEffects)
-    superChatEffects = effects && settings.bool(.liveSuperChatEffects)
-    lotteryBanner = effects && settings.bool(.liveLotteryBanner)
-    interactNotices = effects && settings.bool(.liveInteractNotices)
-  }
-}
-extension MacSettings {
-  public var liveEffective: LiveEffectiveSettings { LiveEffectiveSettings(self) }
-  public func liveGiftPolicy(fixedGoldPrices: [Int64: Int64] = [:]) -> LiveGiftPolicy {
-    LiveGiftPolicy(allowPaid: bool(.liveAllowPaidGifts),
-      extraConfirmationThreshold: Int64(number(.livePaidConfirmThreshold)), fixedGoldPrices: fixedGoldPrices)
   }
 }

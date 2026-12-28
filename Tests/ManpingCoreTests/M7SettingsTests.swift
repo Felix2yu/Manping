@@ -287,7 +287,6 @@ final class M7SettingsTests: XCTestCase {
     XCTAssertEqual(MacSettingsCatalog.sections(of: .playback).map(\.title),
       ["画质与音质", "画面与全屏", "进度与倍速", "连续播放", "历史与续播", "省电"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .danmaku).map(\.title), ["外观", "显示与屏蔽"])
-    XCTAssertEqual(MacSettingsCatalog.sections(of: .live).map(\.title), ["纯享", "画面特效", "送礼"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .network).map(\.title), ["流量", "节点优选", "缓冲"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .download).map(\.title), ["下载", "截图"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .notifications).map(\.title), ["系统通知", "呈现方式"])

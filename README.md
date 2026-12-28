@@ -22,7 +22,7 @@ Manping (满屏, "full screen") is a native, unofficial Bilibili client for macO
 - **Playback**: mpv with VideoToolbox hardware decoding, up to 8K, Dolby Vision and HDR10; a progress bar split by the video's official chapters, with previews on hover.
 - **Danmaku**: drawn with Metal at the display's refresh rate (120 Hz on ProMotion), outlined so it stays readable on bright scenes, with keyword, regex and account-synced filters.
 - **Mini player**: a floating window above every Space that snaps to the nearest screen corner while you keep browsing.
-- **Live**: live rooms inside the app with chat, super chats and gift effects; send danmaku, like, wear a fan medal or send backpack gifts. Paid gifts are locked by default, and every interaction is manual.
+- **Live**: watch live rooms in the app with stream quality and CDN selection, reconnect watchdog, and read-only danmaku chat. Gifts, Super Chats and other interactions stay in the official web room.
 - **AI** (optional): chapter summaries, highlights and Q&A whose timestamps jump the player. Nothing is sent until you ask; use your own provider or Apple Intelligence on device.
 
 The interface is in Simplified Chinese. Requires macOS 27 on Apple silicon; download from [Releases](https://github.com/Felix2yu/Manping/releases). Manping is not affiliated with Bilibili; content belongs to its creators and the platform. Licensed under GPL-3.0.
@@ -37,7 +37,7 @@ The interface is in Simplified Chinese. Requires macOS 27 on Apple silicon; down
 | **弹幕** | 独立渲染线程、跟随 ProMotion 120 Hz 的匀速滚动；自建屏蔽规则支持关键词、正则与发送者，也可改用账号的云端屏蔽词 |
 | **小窗** | 悬浮在所有桌面上的独立小窗，保持画面比例、吸附屏幕四角，可拖动手柄缩放，边看边浏览 |
 | **同步** | 设置、推荐屏蔽与弹幕规则写进 iCloud 云盘的一个文件夹，多台 Mac 按条目合并；登录凭据与弹幕内容不同步 |
-| **直播** | App 内看直播：线路竞速、断线重连、实时弹幕与醒目留言；发弹幕、点赞、佩戴勋章、送背包礼物；特效可逐项关闭或一键纯享 |
+| **直播** | App 内看直播：线路竞速、清晰度与线路切换、断线重连、只读实时弹幕与房间信息；送礼与互动请前往官方页面 |
 | **网络** | 多节点测速与并发缓冲、卡顿自动换节点；HTTP / SOCKS5 / Shadowsocks 代理 |
 | **AI** | 章节总结、只看 3 分钟、高能时刻、弹幕和评论区在聊什么；回答里的时间戳点一下就跳转；29 个服务配置、ChatGPT 套餐登录、本机 Apple 智能 |
 
@@ -82,16 +82,13 @@ The interface is in Simplified Chinese. Requires macOS 27 on Apple silicon; down
 ## 直播
 
 <p align="center">
-  <img src="docs/images/live.gif" width="880" alt="进入一个城市夜景直播间，右侧弹幕列表和画面上的弹幕同时滚动，出现醒目留言和礼物特效；在侧栏输入框打字并发送一条弹幕，再连点三下赞">
+  <img src="docs/images/live.gif" width="880" alt="城市夜景直播间，画面与右侧弹幕列表同步滚动，侧栏显示在线与看过人数">
 </p>
-<p align="center"><sub>直播：画面、实时弹幕、醒目留言和礼物特效都在 App 内；在侧栏就能发弹幕、点赞。</sub></p>
+<p align="center"><sub>直播：画面、实时弹幕与房间信息都在 App 内；仅支持观看，不提供送礼与互动。</sub></p>
 
-- 同时测试多条线路，选最快的一条播放；断线后自动重新连接并轮换线路，控制面板显示当前线路和编码。
-- 「弹幕」页显示实时弹幕、礼物和醒目留言，弹幕带粉丝勋章、大航海标、表情和回复，同一人连续送的同一礼物合并显示；顶部的醒目留言条按金额配色并显示剩余时间。「主播」页显示主播信息、在看人数和人气。
-- **互动**：侧栏底部和控制条共用一份弹幕草稿，可以回复、发表情、改颜色与位置、切换粉丝勋章、点赞、送背包礼物。
-- **送礼**：电池礼物默认锁定，需要在 设置 › 直播 中手动打开；打开后每次都要在确认框里核对收款主播、数量和金额，回车不会误触，超过设定金额还要额外勾选。结果不确定时只提示去官方消费记录核对，绝不自动重送。
-- **特效**：礼物、上舰、醒目留言从画面左下角滑入，抽奖和红包以横幅显示在顶部；每一项都能单独关闭，「纯享模式」一键全部关掉，侧栏底部还能一键屏蔽送礼。
-- 本项目为非官方客户端，所有直播互动都需要手动触发。已用真实账号手动核实并开放：发弹幕（含回复和大表情）、改弹幕样式、点赞、佩戴粉丝勋章、送背包礼物；电池礼物、摘下勋章、天选和红包尚未核实，显示「暂未开放」，可前往官方页面操作。
+- 同时测试多条线路，选最快的一条播放；断线后自动重新连接并轮换线路，控制面板显示当前线路和编码，可手动切换清晰度与 CDN 线路。
+- 「弹幕」页显示只读实时弹幕、房间表情、在线与看过人数；重复弹幕按服务端 ID 去重。「主播」页显示主播信息。
+- 本项目为非官方客户端，直播仅支持查看。发弹幕、点赞、送礼、醒目留言、抽奖与红包等互动请前往官方直播间操作。
 - 关注的主播开播时发送系统通知；常看的直播间可以固定到菜单栏图标和 Dock 菜单。
 
 ## 内容与阅读
@@ -131,9 +128,9 @@ The interface is in Simplified Chinese. Requires macOS 27 on Apple silicon; down
 ## 设置与致谢
 
 <p align="center">
-  <img src="docs/images/settings.gif" width="880" alt="按 Command 逗号打开设置窗口；切到直播，查看纯享模式、各项特效开关和付费礼物锁定；切到网络查看节点优选和代理；最后切到最下方的致谢">
+  <img src="docs/images/settings.gif" width="880" alt="按 Command 逗号打开设置窗口；切到弹幕查看外观与合并屏蔽规则，切到网络查看节点优选和代理；最后切到最下方的致谢">
 </p>
-<p align="center"><sub>设置窗口（⌘,）：通用、播放、控制条、弹幕、直播、网络、下载与截图、通知、隐私、AI、高级十一个分类；最下方是「致谢」。</sub></p>
+<p align="center"><sub>设置窗口（⌘,）：通用、播放、控制条、弹幕、网络、下载与截图、通知、隐私、AI、高级十个分类；最下方是「致谢」。</sub></p>
 
 ## Mac 体验
 
@@ -317,4 +314,4 @@ README 中的截图和动图都用内置的离线样本录制，不登录账号�
 满屏以 [GPL-3.0](LICENSE) 发布。分发构建产物时，须同时提供对应的源码，并保留 ThirdPartyNotices 中的全部许可。应用图标为本项目原创，同样以 GPL-3.0 发布。ArtCNN 中 Ani4Kv2 着色器的权重采用 CC BY-NC 4.0，不得用于商业用途；如需商业分发，请先移除这组着色器。
 
 
-直播互动契约与只读解析详见 [LiveContracts](docs/LiveContracts.md)。本项目为非官方客户端；直播写接口在完成用户脱敏契约核实前默认关闭。
+直播只读契约与聊天解析详见 [LiveContracts](docs/LiveContracts.md)。本项目为非官方客户端；直播仅支持观看，不调用任何写接口。

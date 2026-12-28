@@ -207,15 +207,6 @@ private func liveIdentifier(_ value: Int64) throws {
 public enum LiveChatEvent: Sendable, Equatable {
   case connected
   case danmaku(LiveDanmaku)
-  case superChat(LiveSuperChat)
-  case superChatDeleted([String])
-  case gift(LiveGiftMessage)
-  case guardPurchase(LiveGuardMessage)
-  case like(LiveNoticeEvent)
-  case entrance(LiveNoticeEvent)
-  case moderation(LiveNoticeEvent)
-  case lottery(LiveNoticeEvent)
-  case redPocket(LiveNoticeEvent)
   /// 「xx 人看过」.
   case watched(Int64)
   /// Viewers online now (online rank count).
@@ -344,32 +335,6 @@ public enum LiveChatPacket {
         reply: reply.isEmpty ? .null : value(reply), dmType: JSONValue.int64(extra["dm_type"]) ?? 0,
         emoticonUnique: extra["emoticon_unique"] as? String,
         timestamp: JSONValue.int64((item(info, 9) as? [String: Any])?["ts"]) ?? JSONValue.int64(item(meta, 4))))]
-    case "SUPER_CHAT_MESSAGE": return LiveSuperChat(value(data)).map { [.superChat($0)] } ?? []
-    case "SUPER_CHAT_MESSAGE_DELETE":
-      let ids = (data["ids"] as? [Any] ?? []).compactMap { ($0 as? String) ?? JSONValue.int64($0).map(String.init) }
-      return ids.isEmpty ? [] : [.superChatDeleted(ids)]
-    case "SEND_GIFT":
-      return [.gift(LiveGiftMessage(uid: JSONValue.int64(data["uid"]) ?? 0, user: data["uname"] as? String ?? "",
-        giftID: JSONValue.int64(data["giftId"]) ?? 0, name: data["giftName"] as? String ?? "",
-        count: JSONValue.int64(data["num"]) ?? 1, price: JSONValue.int64(data["price"]) ?? 0,
-        totalCoin: JSONValue.int64(data["total_coin"]) ?? 0, coinType: data["coin_type"] as? String ?? "unknown",
-        tid: data["tid"] as? String ?? "", batchID: data["batch_combo_id"] as? String ?? "",
-            timestamp: JSONValue.int64(data["timestamp"]), raw: value(data),
-            hasKnownTotal: data["total_coin"] != nil
-              && (JSONValue.int64(data["total_coin"]) ?? -1) >= 0))
-      ]
-    case "SEND_GIFT_V2": return giftV2(data["pb"] as? String ?? "")
-    case "GUARD_BUY", "USER_TOAST_MSG_V2":
-      return [.guardPurchase(LiveGuardMessage(command: command, uid: JSONValue.int64(data["uid"]) ?? 0,
-        user: data["username"] as? String ?? data["uname"] as? String ?? "", level: JSONValue.int64(data["guard_level"]) ?? 0,
-        count: JSONValue.int64(data["num"]) ?? 1, raw: value(data)))]
-    case "INTERACT_WORD":
-      guard JSONValue.int64(data["msg_type"]) == 1 else { return [] }
-      return [.entrance(LiveNoticeEvent(command: command, data: value(data)))]
-    case "LIKE_INFO_V3_UPDATE", "LIKE_INFO_V3_CLICK": return [.like(LiveNoticeEvent(command: command, data: value(data)))]
-    case "ROOM_SILENT_ON", "ROOM_SILENT_OFF", "ROOM_BLOCK_MSG": return [.moderation(LiveNoticeEvent(command: command, data: value(data)))]
-    case "ANCHOR_LOT_START", "ANCHOR_LOT_END", "ANCHOR_LOT_AWARD": return [.lottery(LiveNoticeEvent(command: command, data: value(data)))]
-    case let name where name.hasPrefix("POPULARITY_RED_POCKET_"): return [.redPocket(LiveNoticeEvent(command: command, data: value(data)))]
     case "WATCHED_CHANGE": return JSONValue.int64(data["num"]).map { [.watched($0)] } ?? []
     case "ONLINE_RANK_COUNT": return (JSONValue.int64(data["online_count"]) ?? JSONValue.int64(data["count"])).map { [.online($0)] } ?? []
     case "LIVE": return [.liveStarted]

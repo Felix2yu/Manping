@@ -97,10 +97,6 @@ private struct ShellContent: View {
   @ObservedObject private var livePins = PinnedLiveStore.shared
   @ObservedObject private var shell = ShellSidebarState.shared
   @AppStorage(ShellPreferences.sidebarHiddenKey) private var storedSidebarHidden = false
-  @State private var fixtureSidebarHidden = false
-  private var sidebarHidden: Bool {
-    DebugUIFixtures.usesLiveSceneMemory ? fixtureSidebarHidden : storedSidebarHidden
-  }
   @State private var showingAccount = false
   init(model: AppModel) {
     self.model = model
@@ -110,7 +106,7 @@ private struct ShellContent: View {
   var body: some View {
     GeometryReader { geometry in
       let playbackPage = model.showsPlaybackPage
-      let mode: SidebarMode = sidebarHidden || playbackPage ? .hidden
+      let mode: SidebarMode = storedSidebarHidden || playbackPage ? .hidden
         : geometry.size.width < Theme.sidebarCollapseWidth ? .rail : .full
       // Full screen on the playback page: only the picture, the danmaku and the controls. The
       // views keep their places in the hierarchy, so the player and its surface stay the same.
@@ -158,14 +154,6 @@ private struct ShellContent: View {
     .environment(\.cardActions, CardActions(model: model))
     .environment(\.watchHistory, model.watchHistory)
     .environment(\.viewLaterActions, model.viewLaterActions)
-      .task {
-        for await _ in NotificationCenter.default.messages(for: UserDefaults.DidChangeMessage.self) {
-          if DebugUIFixtures.usesLiveSceneMemory {
-            fixtureSidebarHidden = PerformanceEnvironment.defaults.bool(
-              forKey: ShellPreferences.sidebarHiddenKey)
-          }
-        }
-      }
   }
   /// Slides in from the leading edge; 减弱动态效果 only fades.
   private var sidebarTransition: AnyTransition {

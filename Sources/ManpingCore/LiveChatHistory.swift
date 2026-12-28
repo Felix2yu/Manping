@@ -3,63 +3,65 @@ import Foundation
 public struct LiveChatLine: Identifiable, Equatable, Sendable {
   public enum Kind: Equatable, Sendable {
     case danmaku
-    case superChat(Int)
-    case gift, notice
-    case guardPurchase(Int64)
+    case notice
   }
   public let id: Int
   public let user: String
   public let text: String
   public let kind: Kind
-  public let group: UUID?
-  public let serverID: String?
   public let danmakuID: String?
-  public let uid: Int64
   public let medal: LiveMedal?
   public let guardLevel: Int64
   public let emotes: LiveJSON
   public let roomEmote: LiveJSON
   public let reply: LiveJSON
   public let isOwn: Bool
-  public let gift: LiveGiftMessage?
 }
 
-/// Bounded rich history shared by App and Core tests. Pure mode does not change this store.
+/// Bounded read-only chat history shared by App and Core tests.
 public struct LiveChatHistory: Sendable {
   public private(set) var lines: [LiveChatLine] = []
   private var nextID = 0
-  private var deletedSuperChats: Set<String> = []
+  private var seenDanmakuIDs: Set<String> = []
+  private var seenOrder: [String] = []
   public init() {}
   public mutating func add(
     user: String, text: String, kind: LiveChatLine.Kind,
-    group: UUID? = nil, serverID: String? = nil, danmakuID: String? = nil, uid: Int64 = 0,
-    medal: LiveMedal? = nil,
+    danmakuID: String? = nil, medal: LiveMedal? = nil,
     guardLevel: Int64 = 0, emotes: LiveJSON = .null, roomEmote: LiveJSON = .null,
-    reply: LiveJSON = .null, isOwn: Bool = false, gift: LiveGiftMessage? = nil
+    reply: LiveJSON = .null, isOwn: Bool = false
   ) {
-    if let serverID, deletedSuperChats.contains(serverID) { return }
-    if let group { lines.removeAll { $0.group == group } }
-    if let serverID { lines.removeAll { $0.serverID == serverID } }
+    if let danmakuID, !danmakuID.isEmpty {
+      guard seenDanmakuIDs.insert(danmakuID).inserted else { return }
+      seenOrder.append(danmakuID)
+      if seenOrder.count > 4096 { seenDanmakuIDs.remove(seenOrder.removeFirst()) }
+    }
     nextID += 1
     lines.append(
       LiveChatLine(
-        id: nextID, user: user, text: text, kind: kind, group: group,
-        serverID: serverID, danmakuID: danmakuID, uid: uid, medal: medal, guardLevel: guardLevel,
-        emotes: emotes,
-        roomEmote: roomEmote, reply: reply, isOwn: isOwn, gift: gift))
+        id: nextID, user: user, text: text, kind: kind, danmakuID: danmakuID,
+        medal: medal, guardLevel: guardLevel, emotes: emotes,
+        roomEmote: roomEmote, reply: reply, isOwn: isOwn))
     if lines.count > 200 { lines.removeFirst(lines.count - 200) }
   }
   public mutating func add(_ message: LiveDanmaku, accountMid: Int64?) {
     add(
       user: message.user, text: message.text, kind: .danmaku, danmakuID: message.id,
-      uid: message.uid,
       medal: message.medal, guardLevel: message.guardLevel, emotes: message.emotes,
       roomEmote: message.roomEmote, reply: message.reply,
       isOwn: message.isOwn(accountMid: accountMid))
   }
-  public mutating func removeSuperChats(_ ids: [String]) {
-    deletedSuperChats.formUnion(ids)
-    lines.removeAll { $0.serverID.map(deletedSuperChats.contains) == true }
+}
+
+extension LiveChatLine {
+  /// Inline room emotes decoded from the danmaku's emote metadata (display only).
+  public var inlineEmotes: [RPCEmote] {
+    guard case .object(let entries) = emotes else { return [] }
+    return entries.sorted { $0.key < $1.key }.compactMap { token, value in
+      guard let url = value["url"].string,
+        let data = try? JSONEncoder().encode(["text": token, "image": url])
+      else { return nil }
+      return try? JSONDecoder().decode(RPCEmote.self, from: data)
+    }
   }
-  public mutating func removeGifts() { lines.removeAll { $0.kind == .gift } }
 }

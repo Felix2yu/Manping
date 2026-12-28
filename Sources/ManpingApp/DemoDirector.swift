@@ -476,7 +476,7 @@ struct DemoVideoSection: ViewModifier {
     await pause(1.6)
   }
 
-  /// 直播 grid → a room → chat with a 醒目留言 and a gift → send a danmaku → like.
+  /// 直播 grid → a room → watch the stream and read live chat (view-only).
   private func live() async throws {
     guard let window = mainWindow else { return }
     if model.page != .live { model.navigate(to: .live) }
@@ -494,14 +494,12 @@ struct DemoVideoSection: ViewModifier {
     await pause(1.2)
     guard let live = model.livePlayback else { throw Failure.missing("live room") }
     try await wait(8) { live.room != nil }
-    await live.bindDemoInteraction()
-    try await wait(8) { live.ui.canInteract }
     let chat = live.chat
-    caption("实时弹幕同时上屏，醒目留言和礼物单独标出")
+    caption("实时弹幕同时上屏，侧栏可回看历史")
     let names = ["晚风", "小林同学", "路过的猫", "今天也要早睡", "山野记录粉丝", "一只企鹅", "阿青", "北岸"]
     let texts = [
-      "直播弹幕也是 Metal 渲染", "从首页点进来的", "城市夜景好治愈", "醒目留言按金额配色", "纯享模式可以关掉所有特效",
-      "画面好稳", "小窗挂着边看边写代码", "付费礼物默认锁定", "直播里也能发弹幕点赞了", "节点卡了会自动换",
+      "直播弹幕也是 Metal 渲染", "从首页点进来的", "城市夜景好治愈", "画面好稳",
+      "小窗挂着边看边写代码", "节点卡了会自动换", "今天这局太精彩了", "音质也很清楚",
     ]
     var line = 0
     func say(_ count: Int, every seconds: Double) async {
@@ -513,40 +511,9 @@ struct DemoVideoSection: ViewModifier {
         await pause(seconds)
       }
     }
-    await say(6, every: 0.35)
-    chat.add(user: "晚风", text: "满屏的直播弹幕和醒目留言都在侧栏，翻看历史也不打断", kind: .superChat(30))
-    live.ui.enqueue(LiveEffect(kind: .superChat, title: "醒目留言 ¥30", detail: "满屏的直播弹幕和醒目留言都在侧栏", user: "晚风", price: 30))
-    await pause(1.0)
-    await say(3, every: 0.35)
-    chat.add(user: "小林同学", text: "赠送 小心心 ×5", kind: .gift)
-    live.ui.enqueue(LiveEffect(kind: .gift, title: "小林同学", detail: "赠送 小心心", user: "小林同学", giftName: "小心心", count: 5))
-    await pause(1.2)
-    await say(2, every: 0.35)
-    caption("在侧栏发弹幕、点赞，和官方直播间一样")
-    let composer = try await target("live.composer")
-    await move(to: composer.point)
-    click()
-    await pause(0.3)
-    let message = "满屏发的第一条弹幕"
-    for count in 1...message.count {
-      live.ui.setText(String(message.prefix(count)))
-      await pause(0.08)
-    }
-    await pause(0.3)
-    let send = try await target("live.send")
-    await move(to: send.point)
-    click()
-    live.ui.setText("")
-    chat.add(user: "我", text: message, kind: .danmaku)
-    model.player.timeline.append(DanmakuComment(time: model.player.mediaClock + 0.05, color: 0xFFFFFF, text: message))
+    await say(8, every: 0.35)
     await pause(0.8)
-    await say(2, every: 0.35)
-    let like = try await target("live.like")
-    await move(to: like.point)
-    for _ in 0..<3 { click(); live.ui.like(); await pause(0.28) }
-    chat.add(user: "", text: "我 点了赞", kind: .notice)
-    await pause(0.6)
-    await say(3, every: 0.35)
+    await say(4, every: 0.35)
     await pause(0.8)
   }
 
@@ -603,11 +570,11 @@ struct DemoVideoSection: ViewModifier {
     // Over the middle of the main window, wherever it was left last time.
     settings.setFrameOrigin(NSPoint(x: window.frame.midX - settings.frame.width / 2, y: window.frame.midY - settings.frame.height / 2))
     await pause(1.4)
-    caption("直播：纯享模式、逐项关闭特效、付费礼物默认锁定")
-    let liveGroup = try await target("settings.\(MacSettingGroup.live.rawValue)")
-    await move(to: liveGroup.point)
+    caption("弹幕：外观、重复弹幕合并与屏蔽规则")
+    let danmakuGroup = try await target("settings.\(MacSettingGroup.danmaku.rawValue)")
+    await move(to: danmakuGroup.point)
     await pause(0.2)
-    click(); model.openSettings(.live)
+    click(); model.openSettings(.danmaku)
     await pause(2.4)
     caption("网络：节点优选、代理与连接状态")
     let network = try await target("settings.\(MacSettingGroup.network.rawValue)")

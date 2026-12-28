@@ -194,15 +194,6 @@ enum PerformanceOptions {
       if DebugUIFixtures.enabled, ProcessInfo.processInfo.arguments.contains("--ui-playback-report") {
         return MemoryPreferences()
       }
-      // Protect malformed scene arguments too: validation happens after AppModel construction.
-      if DebugUIFixtures.usesLiveSceneMemory {
-        if let scene = DebugUIFixtures.liveScene,
-          let presentation = LiveFixturePresentation(scene: scene)
-        {
-          return presentation.makeDefaults(sidebarKey: PlayerPreferences.sidebarHiddenKey)
-        }
-        return MemoryPreferences()
-      }
     #endif
     // The Debug app's bundle identifier is already im.yufei.manping.debug, so .standard
     // is its own domain; a suite named after the app's own identifier is nil.

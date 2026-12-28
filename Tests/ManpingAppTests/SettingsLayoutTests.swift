@@ -75,7 +75,7 @@ import XCTest
 
     selection.interruptNavigation()
     XCTAssertFalse(selection.isNavigating)
-    selection.reveal(.group(.live))
-    XCTAssertEqual(selection.active, .group(.live))
+    selection.reveal(.group(.network))
+    XCTAssertEqual(selection.active, .group(.network))
   }
 }
