@@ -34,6 +34,8 @@ final class VideoLayer: CAOpenGLLayer, @unchecked Sendable {
   private var pumpQueued = false
   private var force = true
   private var visible = true
+  private var occluded = false
+  private var videoNeeded = true
   private var playbackActive = false
   private var smoothMotion = false
   private var vsyncDraw = false
@@ -99,7 +101,7 @@ final class VideoLayer: CAOpenGLLayer, @unchecked Sendable {
     pumpLock.withLock { pumpQueued = false }
     CGLLockContext(context)
     gate.lock()
-    guard let engine, visible else {
+    guard let engine, visible, !occluded, videoNeeded else {
       gate.unlock()
       CGLUnlockContext(context)
       return
@@ -210,7 +212,7 @@ final class VideoLayer: CAOpenGLLayer, @unchecked Sendable {
     contentsScale = scale
   }
   private func updatePacing() {
-    let active = visible && playbackActive && engine != nil
+    let active = visible && !occluded && playbackActive && videoNeeded && engine != nil
     updateLink(running: active)
   }
   func setVisible(_ value: Bool) {
@@ -222,11 +224,22 @@ final class VideoLayer: CAOpenGLLayer, @unchecked Sendable {
     gate.unlock()
     if stopping { renderQueue.async { [weak self] in self?.finishSwap() } }
   }
-  func setPlaybackActive(_ value: Bool) {
+  /// A fully occluded window needs no video frames; the display link would otherwise keep
+  /// pumping every refresh behind other windows. Audio-only likewise needs no video pacing.
+  func setOccluded(_ value: Bool) {
     gate.lock()
-    let stopping = playbackActive && !value
+    let stopping = !occluded && value && visible && playbackActive && videoNeeded
+    occluded = value
+    updatePacing()
+    gate.unlock()
+    if stopping { renderQueue.async { [weak self] in self?.finishSwap() } }
+  }
+  func setPlaybackActive(_ value: Bool, wantsVideo: Bool = true) {
+    gate.lock()
+    let stopping = (playbackActive && !value) || (videoNeeded && !wantsVideo)
     playbackActive = value
-    if !value { cancelCaptures() }
+    videoNeeded = wantsVideo
+    if !value || !wantsVideo { cancelCaptures() }
     updatePacing()
     gate.unlock()
     if stopping { renderQueue.async { [weak self] in self?.finishSwap() } }
@@ -262,7 +275,7 @@ final class VideoLayer: CAOpenGLLayer, @unchecked Sendable {
     defer { CGLUnlockContext(context) }
     gate.lock()
     defer { gate.unlock() }
-    guard let engine, visible else { return false }
+    guard let engine, visible, !occluded else { return false }
     CGLSetCurrentContext(context)
     let pending = bili_mpv_render_pending(engine) != 0
     let blocks = bili_mpv_render_frame_flags(engine) & Self.blockVsync != 0
@@ -277,7 +290,7 @@ final class VideoLayer: CAOpenGLLayer, @unchecked Sendable {
     defer { CGLUnlockContext(context) }
     gate.lock()
     defer { gate.unlock() }
-    guard let engine, visible else { return }
+    guard let engine, visible, !occluded else { return }
     CGLSetCurrentContext(context)
     let blocks = bili_mpv_render_frame_flags(engine) & Self.blockVsync != 0
     let paced = playbackActive && (smoothMotion || blocks)

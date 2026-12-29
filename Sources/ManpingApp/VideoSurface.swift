@@ -11,6 +11,7 @@ final class VideoSurface: NSView {
   private var videoLayer: VideoLayer?
   private var metalView: DanmakuView!
   private var observers: [NotificationCenter.ObservationToken] = []
+  private var occlusionObserver: NSObjectProtocol?
   private var displayTimer: Timer?
   private var lastDisplay = ""
   private var lastLayerSignature = ""
@@ -102,6 +103,7 @@ final class VideoSurface: NSView {
           MpvEnginePool.shared.adopt(video, for: engine)
         }
         videoLayer = video
+        updateOcclusion()
         video.setSmoothMotion(model.videoSmoothMotion)
         layer?.addSublayer(video)
         video.invalidateFrame()
@@ -135,7 +137,28 @@ final class VideoSurface: NSView {
   }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    removeOcclusionObserver()
+    if let window, model.surface === self {
+      occlusionObserver = NotificationCenter.default.addObserver(
+        forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+      ) { [weak self, weak window] _ in
+        MainActor.assumeIsolated {
+          guard let self, let window, self.window === window, self.model.surface === self else { return }
+          self.updateOcclusion()
+        }
+      }
+    }
     updateDisplay()
+    updateOcclusion()
+  }
+  private func removeOcclusionObserver() {
+    if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+    occlusionObserver = nil
+  }
+  /// Keep `renderingActive` and the sleep guard unchanged: a covered window still plays audio
+  /// and should not be treated as paused; only the video pacing stops.
+  private func updateOcclusion() {
+    videoLayer?.setOccluded(!(window?.occlusionState.contains(.visible) ?? true))
   }
   private func updateDisplay() {
     guard let videoLayer else { return }
@@ -216,7 +239,12 @@ final class VideoSurface: NSView {
   }
   func setPlaybackActive(_ active: Bool) {
     renderingActive = active
-    videoLayer?.setPlaybackActive(active)
+    videoLayer?.setPlaybackActive(active, wantsVideo: !model.audioOnly)
+  }
+  /// 仅播放声音切换：停掉视频帧刷新，切回画面时立即补绘一帧。
+  func audioOnlyChanged() {
+    videoLayer?.setPlaybackActive(renderingActive, wantsVideo: !model.audioOnly)
+    if !model.audioOnly { videoLayer?.invalidateFrame() }
   }
   /// The source's transfer became known or changed (SDR ↔ HDR): pick the output right away.
   func sourceTransferChanged() { updateDisplay() }
@@ -233,6 +261,7 @@ final class VideoSurface: NSView {
     renderingActive = false
     displayTimer?.invalidate()
     displayTimer = nil
+    removeOcclusionObserver()
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     observers.removeAll()
     // The pool owns the render layer; park it hidden so the next surface can re-host it.

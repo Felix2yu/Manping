@@ -157,7 +157,10 @@ enum MpvParkingBudget {
   /// mpv `paused-for-cache`: playback is waiting for network data.
   @Published private(set) var buffering = false
   /// Seconds of media buffered ahead of the playhead (`demuxer-cache-duration`).
-  private(set) var bufferedAhead: Double = 0
+  /// Nil means the property was unavailable on this sample, distinct from an empty buffer.
+  private(set) var knownBufferedAhead: Double?
+  var bufferedAhead: Double { knownBufferedAhead ?? 0 }
+  private(set) var bufferWaitRevision = 0
   @Published private(set) var eofReached = false
   private var eofArmed = false
   private(set) var terminalFailure = false
@@ -176,6 +179,16 @@ enum MpvParkingBudget {
   let playbackIdentity = UUID()
   private(set) var browsingSuspended = false
   private(set) var playbackIntended = true
+  private var displayRevision = 0
+  struct RecoveryIdentity: Equatable {
+    let media: Int
+    let intent: Int
+  }
+  /// Identifies the exact media and playback intent a CDN refresh was issued for.
+  var recoveryIdentity: RecoveryIdentity? {
+    guard !closing, !terminalFailure else { return nil }
+    return RecoveryIdentity(media: generation, intent: displayRevision)
+  }
   var powerAssertionHeld: Bool { sleepGuard.held }
   var onExplicitPlay: (() -> Void)?
   /// Playback restarted from zero after reaching the end (any play toggle, click or shortcut);
@@ -184,6 +197,14 @@ enum MpvParkingBudget {
   /// Fired once when playback actually enters the paused state. The watch reporter uses it to
   /// record the exact position instead of waiting for the next 30-second heartbeat.
   var onPause: (@MainActor () -> Void)?
+  /// Remember interruptions between the controller's one-second samples without publishing
+  /// cache changes to the UI or polling the engine a second time.
+  func applyBufferSample(waiting: Bool, ahead: Double?) {
+    let known = ahead.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+    if buffering, knownBufferedAhead == 0, !waiting || known != 0 { bufferWaitRevision &+= 1 }
+    knownBufferedAhead = known
+    if buffering != waiting { buffering = waiting }
+  }
   /// All loads and playback entry points obey the same gate, including delayed CDN loads.
   func suspendForBrowsing() {
     browsingSuspended = true
@@ -203,11 +224,18 @@ enum MpvParkingBudget {
   @Published private(set) var audioOnly = PlayerModel.sessionAudioOnly
   static var sessionAudioOnly = false
   /// Live rooms always show video: the session preference applies to videos and episodes.
-  func suspendAudioOnly() { audioOnly = false }
+  func suspendAudioOnly() {
+    guard audioOnly else { return }
+    displayRevision &+= 1
+    audioOnly = false
+    surface?.audioOnlyChanged()
+  }
   func setAudioOnly(_ on: Bool) {
     guard on != audioOnly else { return }
+    displayRevision &+= 1
     audioOnly = on; Self.sessionAudioOnly = on
     if on { liveText.clear() }
+    surface?.audioOnlyChanged()
     set("vid", on ? "no" : "auto")
   }
   /// The frame on screen at the video's display size (longest side at most 3840 px).
@@ -685,8 +713,7 @@ enum MpvParkingBudget {
         if speed.isFinite && speed > 0 && self.speed != speed && !self.isStale(speed, against: self.userSpeed) { self.speed = speed }
         if volume.isFinite && volume >= 0 && self.volume != volume && !self.isStale(volume, against: self.userVolume) { self.volume = volume }
         if self.chapters != chapters { self.chapters = chapters }
-        if self.buffering != waitingForCache { self.buffering = waitingForCache }
-        self.bufferedAhead = cacheKnown ? cacheAhead : 0
+        self.applyBufferSample(waiting: waitingForCache, ahead: cacheKnown ? cacheAhead : nil)
         self.surface?.setPlaybackActive(!self.browsingSuspended && !paused && !idle)
         self.sleepGuard.update(playing: !self.browsingSuspended && !paused && !idle && !reachedEnd)
         if let sampledHardware, self.hardware != sampledHardware { self.hardware = sampledHardware }
@@ -727,6 +754,7 @@ enum MpvParkingBudget {
     resetSubtitleDelay()
     if let engine { bili_mpv_pause_intent(engine, paused ? 1 : 0) }
     generation += 1
+    knownBufferedAhead = nil
     terminalFailure = false
     terminalFailureAt = nil
     resetPlaybackEnd()
@@ -781,7 +809,8 @@ enum MpvParkingBudget {
     terminalFailure = true
     terminalFailureAt = ProcessInfo.processInfo.systemUptime
     buffering = false
-    bufferedAhead = 0
+    knownBufferedAhead = nil
+    bufferWaitRevision &+= 1
     time = 0
     duration = 0
     paused = true
@@ -870,6 +899,10 @@ enum MpvParkingBudget {
   func command(_ args: [String]) {
     if args == ["cycle", "pause"] { togglePause(); return }
     if args.count >= 3, args[0] == "set", args[1] == "pause" { set("pause", args[2]); return }
+    if args.first == "stop" || args.first == "loadfile" {
+      displayRevision &+= 1
+      knownBufferedAhead = nil
+    }
     if let external, !closing { external.command(args); return }
     guard let engine, !closing else { return }
     let reference = EngineReference(engine)
@@ -887,6 +920,7 @@ enum MpvParkingBudget {
   func set(_ name: String, _ value: String) {
     if name == "pause" {
       if browsingSuspended && value != "yes" { return }
+      displayRevision &+= 1
       playbackIntended = value == "no"
       let wasPaused = paused
       paused = value == "yes"
