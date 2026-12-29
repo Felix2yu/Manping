@@ -83,17 +83,17 @@
     },
     {
       "formula": "dav1d",
-      "version": "1.5.5",
-      "source": "/opt/homebrew/Cellar/dav1d/1.5.5/lib/libdav1d.7.dylib",
+      "version": "1.6.0",
+      "source": "/opt/homebrew/Cellar/dav1d/1.6.0/lib/libdav1d.7.dylib",
       "library": "libdav1d.7.dylib",
-      "sha256": "f92a2244e72d24ce9b6a62aa0d81424c1da92288efd623ddd42efedfd37fd6f4"
+      "sha256": "d937462907dd8a6a03c27f248b492e0bc2f829bb9554016cba4ee3722ef57b16"
     },
     {
       "formula": "fontconfig",
-      "version": "2.18.4",
-      "source": "/opt/homebrew/Cellar/fontconfig/2.18.4/lib/libfontconfig.1.dylib",
+      "version": "2.19.0",
+      "source": "/opt/homebrew/Cellar/fontconfig/2.19.0/lib/libfontconfig.1.dylib",
       "library": "libfontconfig.1.dylib",
-      "sha256": "8f6eeedb66fb4784f0b2e51ed4eeea1401b1a6765995ff8648182537cfa20444"
+      "sha256": "921f097089ac78114755c53e1611871f3d570342411d469e24d876a8016fa13e"
     },
     {
       "formula": "freetype",
@@ -182,7 +182,7 @@
     {
       "source": ".build/mpv-build/libmpv.2.dylib",
       "library": "libmpv.2.dylib",
-      "sha256": "500a087c2fbf3b1ae8a9a4d2965c29d4eb706ed22bf1b55c8a467ffe11e8a202"
+      "sha256": "867995babdb41dc808f2241a3bdeb1feb6c2c204811ca6d816c59dfccfefc538"
     },
     {
       "formula": "mujs",
@@ -231,7 +231,7 @@
       "formula": "libsamplerate",
       "version": "0.2.2",
       "source": "/opt/homebrew/Cellar/libsamplerate/0.2.2/lib/libsamplerate.0.2.2.dylib",
-      "sha256": "217d2837a0d8c9ca1af10d7794401861d240b04b33e8340bbf8282e1bdb4bf03"
+      "sha256": "2b0ac05ae94ae4c0ebd985d396d9b95cbe60cf98541c07e6d290fe03bfb7c1ad"
     },
     {
       "library": "libshaderc_shared.1.dylib",
@@ -266,7 +266,7 @@
       "formula": "uchardet",
       "version": "0.0.8",
       "source": "/opt/homebrew/Cellar/uchardet/0.0.8/lib/libuchardet.0.0.8.dylib",
-      "sha256": "dc5b757e10651b135c22732488b0f2ab7e603e7c58071229278f90d0e777d3ca"
+      "sha256": "c55918242ffe3e94f01be732de33ac057cc4658be01cecda1682dadb20a5ca33"
     },
     {
       "library": "libudfread.3.dylib",
@@ -294,7 +294,7 @@
       "formula": "libvpx",
       "version": "1.17.0",
       "source": "/opt/homebrew/Cellar/libvpx/1.17.0/lib/libvpx.12.dylib",
-      "sha256": "7cbbd0ab0d9f53a699761a3caccf0ea18bf779d46f7225693cb2c1ac4e7bca3b"
+      "sha256": "443cd530535e976a7fe96a027f3e65acebf41a7055005732422309c207089937"
     },
     {
       "formula": "vulkan-loader",
@@ -347,7 +347,7 @@
       "-Dvulkan=disabled",
       "-Dswift-flags="
     ],
-    "librarySHA256": "500a087c2fbf3b1ae8a9a4d2965c29d4eb706ed22bf1b55c8a467ffe11e8a202"
+    "librarySHA256": "867995babdb41dc808f2241a3bdeb1feb6c2c204811ca6d816c59dfccfefc538"
   },
   "biliKernelNuget": {
     "version": "0.0.2-preview2",
