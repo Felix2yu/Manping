@@ -266,7 +266,7 @@ struct LivePlayerPage: View {
       if let room = live.room {
         HStack(spacing: 10) {
           Button { model.openSpaceKeepingPlayback(room.anchorID) } label: {
-            CachedImage(url: room.anchorAvatar).frame(width: 40, height: 40).clipShape(Circle())
+            Thumbnail(url: room.anchorAvatar, width: 40, height: 40).clipShape(Circle())
               .overlay(Circle().strokeBorder(anchorHovered ? Theme.accentText(scheme) : Color.clear, lineWidth: 2))
           }.buttonStyle(.plain).disabled(room.anchorID <= 0).help("进入 UP 主空间")
             .onHover { anchorHovered = $0 }

@@ -63,6 +63,10 @@ import UniformTypeIdentifiers
   /// Viewer positions sent with questions of this session (not part of the saved turn).
   private var positions: [String: Double] = [:]
   private var flight: Task<Void, Never>?
+  private var flightID: UUID?
+  private lazy var textDeltas = AITextDeltaBuffer { [weak self] delta in
+    self?.pending?.text += delta
+  }
   private var threadID: String?
   private var loadTask: Task<Void, Never>?
   private var previewTask: Task<Void, Never>?
@@ -78,7 +82,8 @@ import UniformTypeIdentifiers
     }
   }
   func shutdown() {
-    flight?.cancel(); flight = nil; loadTask?.cancel(); previewTask?.cancel()
+    textDeltas.flush()
+    flight?.cancel(); flight = nil; flightID = nil; loadTask?.cancel(); previewTask?.cancel()
     pending = nil
     if let threadID, let service = runtime.conversations { Task { await service.cancel(threadID: threadID) } }
   }
@@ -194,15 +199,20 @@ import UniformTypeIdentifiers
     let request = Request(preset: preset, question: question, oneTime: extra, replacing: replacing)
     pending = Pending(presetName: preset.name, question: question, position: position,
       structured: preset.output.isStructured, replacing: replacing)
-    let source = self.source
+    let source = self.source, id = UUID()
+    flightID = id
     flight = Task { [weak self] in
+      guard !Task.isCancelled, self?.flightID == id else { return }
       let run: AIConversationRun
       if let replacing { run = await service.regenerate(turnID: replacing, preset: preset, source: source, options: options) }
       else { run = await service.start(preset: preset, source: source, question: question, options: options) }
       for await event in run.events {
-        guard let self, !Task.isCancelled else { return }
-        await self.apply(event, request: request)
+        guard let self, !Task.isCancelled, self.flightID == id else { return }
+        await self.apply(event, request: request, flightID: id)
       }
+      // Also drain a stream that closes without a terminal event. A superseded run must not
+      // flush the following run's text buffer.
+      if let self, !Task.isCancelled, self.flightID == id { self.textDeltas.flush() }
     }
   }
   /// Sends the composer's question.
@@ -221,12 +231,13 @@ import UniformTypeIdentifiers
     run(failure.request.preset, question: failure.request.question, oneTime: failure.request.oneTime, replacing: failure.request.replacing)
   }
   func cancel() {
-    flight?.cancel(); flight = nil
+    textDeltas.flush()
+    flight?.cancel(); flight = nil; flightID = nil
     if let threadID, let service = runtime.conversations { Task { await service.cancel(threadID: threadID) } }
     finishPending()
   }
   private func finishPending() {
-    pending = nil; flight = nil
+    pending = nil; flight = nil; flightID = nil
     runtime.trimPanels()
   }
   func dismissFailure() { failure = nil }
@@ -236,7 +247,8 @@ import UniformTypeIdentifiers
     retry()
   }
 
-  private func apply(_ event: AIConversationEvent, request: Request) async {
+  private func apply(_ event: AIConversationEvent, request: Request, flightID id: UUID) async {
+    guard !Task.isCancelled, flightID == id else { return }
     switch event {
     case .started(let threadID, _):
       self.threadID = threadID
@@ -245,12 +257,14 @@ import UniformTypeIdentifiers
         if !note.isEmpty, pending?.notes.contains(note) == false { pending?.notes.append(note) }
       } else { pending?.status = status }
     case .textDelta(let delta):
-      pending?.text += delta
+      textDeltas.append(delta)
     case .structured:
       break
     case .completed(let turn):
+      textDeltas.flush()
       if let position = pending?.position { positions[turn.id] = position }
       await reloadThread()
+      guard !Task.isCancelled, flightID == id else { return }
       // Saving off and the thread unreadable: keep the answer on screen anyway.
       if !turns.contains(where: { $0.id == turn.id }) {
         if let index = turns.firstIndex(where: { $0.id == request.replacing }) { turns = Array(turns.prefix(index)) + [turn] }
@@ -258,9 +272,11 @@ import UniformTypeIdentifiers
       }
       finishPending()
     case .failed(let message):
+      textDeltas.flush()
       finishPending()
       failure = Failure(message: message, usageLimit: message == AIChatFailure.planUsageLimit.errorDescription, request: request)
     case .cancelled:
+      textDeltas.flush()
       finishPending()
     }
   }
@@ -350,6 +366,34 @@ import UniformTypeIdentifiers
       try? await service?.clearThread(for: source)
       await self?.reloadThread()
     }
+  }
+}
+
+/// Coalesces streamed deltas into one UI update per interval, without delaying the tail at
+/// a terminal event. The timer is cancelled by flush before the buffer is reused by a new run.
+@MainActor final class AITextDeltaBuffer {
+  private let publish: (String) -> Void
+  private var text = ""
+  private var timer: Task<Void, Never>?
+
+  init(publish: @escaping (String) -> Void) { self.publish = publish }
+
+  func append(_ delta: String) {
+    guard !delta.isEmpty else { return }
+    text += delta
+    guard timer == nil else { return }
+    timer = Task { [weak self] in
+      do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+      self.timer = nil
+      self.flush()
+    }
+  }
+  func flush() {
+    timer?.cancel(); timer = nil
+    guard !text.isEmpty else { return }
+    let delta = text; text = ""
+    publish(delta)
   }
 }
 

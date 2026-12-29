@@ -117,7 +117,7 @@ private struct MomentAuthor: View {
   var body: some View {
     HStack(spacing: compact ? 6 : 12) {
       Button { if let mid = item.author?.mid, mid > 0 { model.openOverlay(.userSpace(mid)) } } label: {
-        CachedImage(url: item.author?.avatar).frame(width: compact ? 24 : 36, height: compact ? 24 : 36).clipShape(Circle())
+        Thumbnail(url: item.author?.avatar, width: compact ? 24 : 36, height: compact ? 24 : 36).clipShape(Circle())
       }.buttonStyle(.plain).accessibilityHidden(true).disabled((item.author?.mid ?? 0) <= 0)
       VStack(alignment: .leading, spacing: compact ? 1 : 2) {
         Button { if let mid = item.author?.mid, mid > 0 { model.openOverlay(.userSpace(mid)) } } label: {
@@ -238,7 +238,7 @@ private struct MomentContent: View {
       } label: {
         HStack(spacing: 12) {
           if let image = article.covers.first {
-            CachedImage(url: image).frame(width: 120, height: 76).clipped()
+            Thumbnail(url: image, width: 120, height: 76).clipped()
               .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
           }
           VStack(alignment: .leading, spacing: 6) {

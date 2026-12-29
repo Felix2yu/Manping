@@ -10,6 +10,7 @@ struct M7DownloadsPage: View {
   @Environment(\.colorScheme) private var scheme
   @State private var filter = "全部"
   @State private var confirmClear = false
+  @State private var removing: DownloadRecord?
   private let filters = ["全部", "进行中", "已完成", "待恢复"]
   private var records: [DownloadRecord] {
     queue.records.filter { record in
@@ -48,6 +49,14 @@ struct M7DownloadsPage: View {
       } message: {
         Text("只删除记录，已经下载的文件仍保留在磁盘上。")
       }
+      .alert("移除下载任务？", isPresented: Binding(
+        get: { removing != nil }, set: { if !$0 { removing = nil } }
+      ), presenting: removing) { record in
+        Button("取消", role: .cancel) {}
+        Button("移除", role: .destructive) { Task { await queue.removeStopped(record.id) } }
+      } message: { record in
+        Text("将清除「\(record.title)」的记录与临时分轨，已保存的文件会保留。")
+      }
   }
   private func taskRow(_ record: DownloadRecord) -> some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -84,8 +93,13 @@ struct M7DownloadsPage: View {
               NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: record.output)])
             }.disabled(record.output.isEmpty || !FileManager.default.fileExists(atPath: record.output))
           }
-          action("删除", icon: "trash") { queue.delete(record) }
-            .help("只删除这条记录，已下载的文件仍保留在磁盘上。")
+          if ["cancelled", "failed", "interrupted"].contains(record.state) {
+            action("删除", icon: "trash") { removing = record }
+              .help("移除记录和临时分轨；已保存的文件会保留。")
+          } else {
+            action("删除", icon: "trash") { queue.delete(record) }
+              .help("只删除这条记录，已下载的文件仍保留在磁盘上。")
+          }
         }
       }
       GeometryReader { geometry in

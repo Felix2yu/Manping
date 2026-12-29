@@ -80,7 +80,7 @@ struct M5LivePage: View {
           ForEach(discovery.children) { partition in
             Button { Task { await discovery.selectArea(partition.id) } } label: {
               HStack(spacing: 8) {
-                CachedImage(url: partition.cover).frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous))
+                Thumbnail(url: partition.cover, width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous))
                 Text(partition.title).font(Theme.Font.body).lineLimit(1)
                 Spacer(minLength: 0)
               }.padding(.horizontal, 10).frame(height: Theme.rowHeight)

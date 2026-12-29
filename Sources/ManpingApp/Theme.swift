@@ -472,16 +472,20 @@ private struct CardGridModifier: ViewModifier {
 
 private struct CardGridContentModifier: ViewModifier {
   @Environment(\.browsingPageActive) private var browsingPageActive
+  @Environment(\.displayScale) private var displayScale
   @Environment(\.cardGridHover) private var grid
+  @State private var gridWidth: CGFloat = 0
   func body(content: Content) -> some View {
     if let grid {
       // One geometry read per frame for the whole grid: where the content sits in the viewport.
       content
         .coordinateSpace(.named(CardGridHover.content))
-        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(CardGridHover.viewport)).origin } action: { origin in
-          if browsingPageActive { grid.contentMoved(to: origin) }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardGridHover.viewport)) } action: { frame in
+          if gridWidth != frame.width { gridWidth = frame.width }
+          if browsingPageActive { grid.contentMoved(to: frame.origin) }
         }
         .environment(\.cardGridTracker, grid)
+        .environment(\.gridCoverPixels, ThumbnailSize.gridPixels(width: gridWidth, scale: displayScale, poster: false))
     } else {
       content
     }

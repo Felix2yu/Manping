@@ -106,7 +106,7 @@ struct VideoCoverImage: View {
 
   var body: some View {
     Color.clear.aspectRatio(16 / 9, contentMode: .fit)
-      .overlay { CachedImage(url: url).clipped() }
+      .overlay { GridCover(url: url).clipped() }
       .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
   }
 }

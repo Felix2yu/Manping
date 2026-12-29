@@ -245,7 +245,7 @@ private struct ShellContent: View {
   private func avatar(size: CGFloat) -> some View {
     Group {
       if model.accountAvatar != nil {
-        CachedImage(url: model.accountAvatar)
+        Thumbnail(url: model.accountAvatar, width: size, height: size)
       } else {
         Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(Theme.tertiaryText(scheme))
       }

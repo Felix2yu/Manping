@@ -1039,14 +1039,7 @@ import WebKit
           guard let image = await target.captureFrame() else {
             throw BiliError.dependency("无法读取当前画面；请在视频开始播放后再截图。")
           }
-          let type = (ext == "jpg" ? "public.jpeg" : "public.png") as CFString
-          guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type, 1, nil) else {
-            throw BiliError.dependency("无法写入截图文件，请检查保存目录。")
-          }
-          CGImageDestinationAddImage(
-            destination, image,
-            ext == "jpg" ? [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary : nil)
-          guard CGImageDestinationFinalize(destination) else {
+          guard await PlaybackFrameWriter.shared.save(image, to: url, jpeg: ext == "jpg") else {
             throw BiliError.dependency("无法写入截图文件，请检查保存目录。")
           }
         }

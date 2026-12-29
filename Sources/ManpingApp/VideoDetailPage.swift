@@ -564,8 +564,7 @@ struct VideoDetailPage: View {
       HStack(spacing: 10) {
         Button { model.openSpaceKeepingPlayback(details.uploader.mid) } label: {
           HStack(spacing: 10) {
-            CachedImage(url: details.uploader.avatar)
-              .frame(width: 38, height: 38).clipShape(Circle())
+            Thumbnail(url: details.uploader.avatar, width: 38, height: 38).clipShape(Circle())
               .overlay(Circle().strokeBorder(Theme.separator(scheme), lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 2) {
               Text(details.uploader.name).font(Theme.Font.headline)

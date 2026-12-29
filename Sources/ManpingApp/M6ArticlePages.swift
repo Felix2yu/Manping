@@ -130,7 +130,7 @@ private struct ArticleCard: View {
         HStack(spacing: 8) {
           Button { onUser(article.author.id) } label: {
             HStack(spacing: 6) {
-              CachedImage(url: article.author.avatar).frame(width: 22, height: 22).clipShape(Circle())
+              Thumbnail(url: article.author.avatar, width: 22, height: 22).clipShape(Circle())
               Text(article.author.name).lineLimit(1)
             }
           }.buttonStyle(.plain).disabled(article.author.id <= 0)
@@ -144,7 +144,7 @@ private struct ArticleCard: View {
         }.font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.tertiaryText(scheme))
       }
       if article.cover != nil {
-        Button(action: open) { CachedImage(url: article.cover).frame(width: 150, height: 94).clipped() }
+        Button(action: open) { Thumbnail(url: article.cover, width: 150, height: 94).clipped() }
           .buttonStyle(CardPressStyle()).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
       }
     }.padding(16).foregroundStyle(Theme.text(scheme)).cardSurface(scheme)

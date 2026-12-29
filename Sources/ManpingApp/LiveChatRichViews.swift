@@ -20,7 +20,7 @@ struct LiveRichChatRow: View {
             medal: line.medal, guardLevel: line.guardLevel, user: line.user, own: line.isOwn,
             reply: line.reply["reply_uname"].string ?? line.reply["uname"].string))
         if let url = line.roomEmote["url"].string.flatMap(URL.init(string:)) {
-          CachedImage(url: url).frame(width: 120, height: 76).accessibilityLabel(line.text)
+          Thumbnail(url: url, width: 120, height: 76).accessibilityLabel(line.text)
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
     }

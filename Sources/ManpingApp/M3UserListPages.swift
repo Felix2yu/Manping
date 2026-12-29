@@ -141,7 +141,7 @@ struct M3UserCard: View {
   var body: some View {
     HStack(alignment: .center, spacing: 12) {
       Button { model.openOverlay(.userSpace(user.id)) } label: {
-        CachedImage(url: user.avatar).frame(width: 44, height: 44).clipShape(Circle())
+        Thumbnail(url: user.avatar, width: 44, height: 44).clipShape(Circle())
           .overlay(Circle().strokeBorder(Theme.separator(scheme), lineWidth: 0.5))
       }.buttonStyle(.plain)
       VStack(alignment: .leading, spacing: 4) {

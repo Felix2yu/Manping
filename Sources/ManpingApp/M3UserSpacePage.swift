@@ -83,7 +83,7 @@ struct M3UserSpacePage: View {
   private var header: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .bottom, spacing: 18) {
-        CachedImage(url: profile?.avatar).frame(width: 84, height: 84).clipShape(Circle())
+        Thumbnail(url: profile?.avatar, width: 84, height: 84).clipShape(Circle())
           // A ring in the page colour separates the avatar from the banner behind it.
           .overlay(Circle().strokeBorder(Theme.panel(scheme), lineWidth: 3))
           .overlay(alignment: .bottomTrailing) {
@@ -293,7 +293,7 @@ struct M3UserSpacePage: View {
                 VideoCover(url: entry.cover, bvid: video.watchBVID, watchedCompact: true)
                   .frame(width: 96, height: 54)
               } else {
-                CachedImage(url: entry.cover).frame(width: 96, height: 54).clipped()
+                Thumbnail(url: entry.cover, width: 96, height: 54).clipped()
                   .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
               }
               VStack(alignment: .leading, spacing: 5) {

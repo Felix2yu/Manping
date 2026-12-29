@@ -116,6 +116,22 @@ final class M7DownloadCompletionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(FileManager.default.fileExists(atPath: files.staged.path))
   }
 
+  func testPreflightCreatesDirectoryAndRejectsExistingOutput() async throws {
+    let files = try files(); defer { try? FileManager.default.removeItem(at: files.folder) }
+    let nested = files.folder.appendingPathComponent("nested/downloads")
+    let prepared = try await DownloadCompletion.prepareDirectory(nested)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: prepared.path))
+    let destination = prepared.appendingPathComponent("clip.mp4")
+    _ = try await DownloadCompletion.checkDestination(destination)
+    let bytes = Data("user file".utf8)
+    try bytes.write(to: destination)
+    do {
+      _ = try await DownloadCompletion.checkDestination(destination)
+      XCTFail("An existing output must be rejected before downloading")
+    } catch DownloadFailure.outputExists {}
+    XCTAssertEqual(try Data(contentsOf: destination), bytes)
+  }
+
   func testCancellationRaceEitherPublishesRecoverableMediaOrPreservesStaging() async throws {
     let files = try files(); defer { try? FileManager.default.removeItem(at: files.folder) }
     try Data(repeating: 3, count: 8_388_608).write(to: files.staged)

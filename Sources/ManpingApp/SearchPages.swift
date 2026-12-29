@@ -117,7 +117,7 @@ struct LibraryUserCard: View {
   var body: some View {
     Button(action: action) {
       HStack(alignment: .center, spacing: 12) {
-        CachedImage(url: user.avatar).frame(width: 44, height: 44).clipShape(Circle())
+        Thumbnail(url: user.avatar, width: 44, height: 44).clipShape(Circle())
           .overlay(Circle().strokeBorder(Theme.separator(scheme), lineWidth: 0.5))
         VStack(alignment: .leading, spacing: 4) {
           Text(user.name).font(Theme.Font.headline).lineLimit(1)
@@ -150,7 +150,7 @@ struct SearchUserStrip: View {
             HStack(spacing: 10) {
               Button { model.openOverlay(.userSpace(user.id)) } label: {
                 HStack(spacing: 10) {
-                  CachedImage(url: user.avatar).frame(width: 36, height: 36).clipShape(Circle())
+                  Thumbnail(url: user.avatar, width: 36, height: 36).clipShape(Circle())
                     .overlay(alignment: .bottom) {
                       if user.isLive { Text("直播中").font(.system(size: 9, weight: .bold)).padding(.horizontal, 4).background(Theme.live, in: Capsule()).offset(y: 5) }
                     }

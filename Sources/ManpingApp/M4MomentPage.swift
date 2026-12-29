@@ -128,7 +128,7 @@ struct M4MomentPage: View {
         ForEach(feed.users) { user in
           Button { closeComments(); Task { await feed.selectUser(user.id) } } label: {
             HStack(spacing: 10) {
-              CachedImage(url: user.avatar).frame(width: 24, height: 24).clipShape(Circle())
+              Thumbnail(url: user.avatar, width: 24, height: 24).clipShape(Circle())
               Text(user.name).font(Theme.Font.body).lineLimit(1)
               Spacer(minLength: 4)
               if user.hasUnread && !feed.readUsers.contains(user.id) { Circle().fill(Theme.live).frame(width: 7, height: 7) }

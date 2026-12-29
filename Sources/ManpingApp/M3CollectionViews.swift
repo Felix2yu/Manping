@@ -272,7 +272,7 @@ struct M3CollectionResults: View {
       .overlay(alignment: .topLeading) {
         if !collection.isSelecting, let mid = video.authorID, mid > 0 {
           Button { model.openOverlay(.userSpace(mid)) } label: {
-            CachedImage(url: video.avatar).frame(width: 26, height: 26).clipShape(Circle())
+            Thumbnail(url: video.avatar, width: 26, height: 26).clipShape(Circle())
               .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.5))
           }.buttonStyle(.plain).help(video.author).padding(8)
         }

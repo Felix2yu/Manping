@@ -356,7 +356,7 @@ struct ArticleReaderPage: View {
     return HStack(spacing: 10) {
       Button { onUser(detail.article.author.id) } label: {
         HStack(spacing: 10) {
-          CachedImage(url: detail.article.author.avatar).frame(width: 28, height: 28).clipShape(Circle())
+          Thumbnail(url: detail.article.author.avatar, width: 28, height: 28).clipShape(Circle())
           Text(detail.article.author.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text(scheme))
         }
       }.buttonStyle(.plain).disabled(detail.article.author.id <= 0)

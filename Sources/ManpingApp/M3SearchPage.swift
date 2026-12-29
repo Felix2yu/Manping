@@ -112,7 +112,7 @@ struct M3SearchPage: View {
                 Text("\(item.position)").font(Theme.Font.body.monospacedDigit()).fontWeight(item.position <= 3 ? .bold : .regular)
                   .foregroundStyle(item.position <= 3 ? Theme.accentText(scheme) : Theme.tertiaryText(scheme)).frame(width: 24)
                 Text(item.title).font(Theme.Font.body).lineLimit(1)
-                if let icon = item.icon { CachedImage(url: icon).frame(width: 16, height: 16) }
+                if let icon = item.icon { Thumbnail(url: icon, width: 16, height: 16) }
                 Spacer()
               }.padding(.horizontal, 12).frame(height: 40)
             }.buttonStyle(SidebarRowStyle())

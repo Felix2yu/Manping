@@ -575,7 +575,7 @@ struct PGCPlayerPage: View {
       ForEach(playback.details?.seasons ?? []) { season in
         Button { Task { await playback.load(PGCSelection(seasonID: season.id)) } } label: {
           HStack(spacing: 12) {
-            CachedImage(url: season.cover).frame(width: 54, height: 72)
+            Thumbnail(url: season.cover, width: 54, height: 72)
               .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             Text(season.title).font(Theme.Font.body).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
           }.padding(6)

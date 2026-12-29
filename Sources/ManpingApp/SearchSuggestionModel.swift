@@ -203,7 +203,7 @@ struct M3SearchBox: View {
             HStack(spacing: 12) {
               Text("\(item.position)").font(Theme.Font.caption.monospacedDigit()).fontWeight(item.position <= 3 ? .semibold : .regular)
                 .foregroundStyle(item.position <= 3 ? Theme.accentText(scheme) : Theme.tertiaryText(scheme)).frame(width: 22)
-              if let icon = item.icon { CachedImage(url: icon).frame(width: 16, height: 16) }
+              if let icon = item.icon { Thumbnail(url: icon, width: 16, height: 16) }
               Text(item.title).font(Theme.Font.body).lineLimit(1)
               Spacer()
             }.padding(.horizontal, 10).frame(height: 36)
