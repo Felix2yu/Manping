@@ -116,7 +116,8 @@ import SwiftUI
       var mediaPublished = false
       let temporary = AppModel.support.appendingPathComponent("Transfers").appendingPathComponent(record.id)
       let checkpoint = AppModel.support.appendingPathComponent("Completion").appendingPathComponent(record.id + ".json")
-      let snapshot = binding ?? await service.authSnapshot()
+      let snapshot: AuthSnapshot
+      if let binding { snapshot = binding } else { snapshot = await service.authSnapshot() }
       identities[record.id] = snapshot
       defer {
         tasks[record.id] = nil
