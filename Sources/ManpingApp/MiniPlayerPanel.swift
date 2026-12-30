@@ -19,6 +19,9 @@ import SwiftUI
   private var free = false
   /// Frame before tucking into an edge; restored on expand and persisted while collapsed.
   private var expandedFrame: NSRect?
+  /// 「固定在顶部」(设置 › 用户界面 › 小窗): floating above other windows, or at normal level
+  /// so ordinary windows can cover the mini window.
+  private var alwaysOnTop = true
   private let store: MiniPlayerPlacementStore
   private var screenObserver: NSObjectProtocol?
 
@@ -42,6 +45,7 @@ import SwiftUI
   override convenience init() { self.init(defaults: PerformanceEnvironment.defaults) }
   init(defaults: any PreferencesStore) {
     store = MiniPlayerPlacementStore(defaults: defaults)
+    alwaysOnTop = MacSettings.load(from: defaults).bool(.miniPlayerAlwaysOnTop)
     super.init()
     screenObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -64,6 +68,8 @@ import SwiftUI
     panel.isCollapsed = false
     collapsedEdge = nil
     expandedFrame = nil
+    panel.isFloatingPanel = alwaysOnTop
+    panel.level = alwaysOnTop ? .floating : .normal
     panel.contentView = MiniPlayerContainer(content: content, radius: Self.cornerRadius)
     self.panel = panel
     let frame = initialFrame(ratio: ratio)
@@ -102,6 +108,15 @@ import SwiftUI
   }
 
   func bringToFront() { panel?.orderFrontRegardless() }
+
+  /// 「固定在顶部」: `.floating` keeps the mini window over every other window; `.normal` lets
+  /// ordinary windows cover it. Takes effect on a closed panel too, at its next present.
+  func setAlwaysOnTop(_ pinned: Bool) {
+    alwaysOnTop = pinned
+    guard let panel else { return }
+    panel.isFloatingPanel = pinned
+    panel.level = pinned ? .floating : .normal
+  }
 
   /// The video changed size (its stream became known, or the next item plays): the panel
   /// takes the new aspect ratio and keeps its size class and corner.
@@ -511,8 +526,10 @@ struct MiniPlayerPlacementStore {
   }
 }
 
-/// The panel itself: no title bar, floating, on every Space and beside full-screen apps, never
-/// in the Dock or ⌘Tab. Clicking it does not activate the app, so it can sit over other work.
+/// The panel itself: no title bar, on every Space and beside full-screen apps, never
+/// in the Dock or ⌘Tab. 「固定在顶部」picks its window level (`.floating` over everything, or
+/// `.normal` so other windows can cover it). Clicking it does not activate the app, so it can
+/// sit over other work.
 final class MiniPlayerPanel: NSPanel, DanmakuFitting {
   var onKey: ((MiniPlayerCoordinator.Key) -> Void)?
   var onDragEnded: ((Bool) -> Void)?
@@ -644,11 +661,11 @@ private final class MiniPlayerContainer: NSView {
 // MARK: - Content
 
 /// The mini window's content: the picture and danmaku, and on hover a 28% dimming with
-/// 「关闭小窗」「回到主窗口」, 小/中/大 presets, the danmaku switch, 「−10 · 播放 · +10」 and a thin
-/// progress line. The controls fade after 1.5 s without activity. Click pauses or resumes,
-/// double-click returns to the main window, dragging anywhere moves the panel (releasing at a
-/// side edge tucks it away), and the bottom-right grip resizes it without changing the video's
-/// aspect ratio.
+/// 「关闭小窗」「回到主窗口」, 小/中/大 presets, the 固定在顶部 / 听视频 / danmaku switches,
+/// 「−10 · 播放 · +10」 and a thin progress line. The controls fade after 1.5 s without
+/// activity. Click pauses or resumes, double-click returns to the main window, dragging
+/// anywhere moves the panel (releasing at a side edge tucks it away), and the bottom-right
+/// grip resizes it without changing the video's aspect ratio.
 struct MiniPlayerContent: View {
   @ObservedObject var model: AppModel
   @ObservedObject var coordinator: MiniPlayerCoordinator
@@ -684,6 +701,7 @@ private struct MiniPlayerStage: View {
     return model.pgcPlayback?.episode?.title ?? model.videoDetails?.video.title ?? model.selected?.title ?? ""
   }
   private var shown: Bool { collapsed == nil && (chrome.visible || chrome.pinned || MiniPlayerCoordinator.debugHover) }
+  private var pinned: Bool { model.appSettings.bool(.miniPlayerAlwaysOnTop) }
 
   var body: some View {
     ZStack {
@@ -774,6 +792,14 @@ private struct MiniPlayerStage: View {
             }
             if let live { LiveBadge(status: live.room?.status ?? .live).padding(.leading, 2) }
             Spacer(minLength: 0)
+            // 固定在顶部: written through the settings model so the settings page, iCloud sync
+            // and the panel's window level all read the same value.
+            Button { chrome.activity(); model.settingsModel.set(.miniPlayerAlwaysOnTop, .bool(!pinned)) } label: {
+              Image(systemName: "pin")
+            }.buttonStyle(MiniGlassButtonStyle(active: pinned))
+              .help(pinned ? "取消固定在顶部" : "固定在顶部")
+              .accessibilityLabel("固定在顶部")
+              .accessibilityValue(pinned ? "开" : "关")
             // 听视频: audio only, the picture and danmaku stay out of the mini window. Live rooms
             // have no audio-only mode (the main controls hide it there too).
             if live == nil {

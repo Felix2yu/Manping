@@ -282,7 +282,7 @@ final class M7SettingsTests: XCTestCase {
     }
     XCTAssertEqual(MacSettingsCatalog.sections(of: .general).map(\.title), ["行为"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .interface).map(\.title),
-      ["外观", "导航", "搜索与滚动"])
+      ["外观", "导航", "搜索与滚动", "小窗"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .controls).map(\.title), ["播放控制条"])
     XCTAssertEqual(MacSettingsCatalog.sections(of: .playback).map(\.title),
       ["画质与音质", "画面与全屏", "进度与倍速", "连续播放", "历史与续播", "省电"])
@@ -302,7 +302,8 @@ final class M7SettingsTests: XCTestCase {
 
   func testSidebarSubsectionsMatchCardsAndStandalonePages() {
     XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .general), ["行为", "推荐过滤", "iCloud 同步"])
-    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .interface), ["外观", "导航", "搜索与滚动", "图片缓存"])
+    XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .interface),
+      ["外观", "导航", "搜索与滚动", "小窗", "图片缓存"])
     XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .controls), ["播放控制条"])
     XCTAssertEqual(MacSettingsNavigation.sectionTitles(for: .playback),
       ["画质与音质", "画面与全屏", "进度与倍速", "连续播放", "历史与续播", "省电"])

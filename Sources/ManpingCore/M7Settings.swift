@@ -98,6 +98,7 @@ public enum MacSettingKey: String, CaseIterable, Sendable {
   case navPopular = "Manping.navPopular", navMoment = "Manping.navMoment"
   case navVideo = "Manping.navVideo", navLive = "Manping.navLive", navAnime = "Manping.navAnime", navCinema = "Manping.navCinema", navArticle = "Manping.navArticle"
   case scrollAcceleration = "Manping.scrollAcceleration", searchSuggestions = "Manping.searchSuggestions"
+  case miniPlayerAlwaysOnTop = "Manping.miniPlayerAlwaysOnTop"
   case playerControlBarPosition = "Manping.playerControlBarPosition", playerControlBarIdleDelay = "Manping.playerControlBarIdleDelay"
   case playerControlBarChapters = "Manping.playerControlBarChapters", playerArrowAction = "Manping.playerArrowAction"
   case notifications = "Manping.notifications", momentNotifications = "Manping.momentNotifications", logLevel = "Manping.mpvLogLevel"
@@ -222,6 +223,7 @@ public enum MacSettingsCatalog {
     .init(.navMoment, .interface, "导航", "动态", "", .toggle, .bool(true)),
     .init(.searchSuggestions, .interface, "搜索与滚动", "显示搜索建议", "在搜索框下方列出热搜和输入补全。", .toggle, .bool(false)),
     .init(.scrollAcceleration, .interface, "搜索与滚动", "滚动加速", "连续转动鼠标滚轮时滚得更快，触控板和惯性滚动不受影响。", .toggle, .bool(true)),
+    .init(.miniPlayerAlwaysOnTop, .interface, "小窗", "固定在顶部", "小窗始终浮在其他窗口之上；关闭后可以被别的窗口盖住。", .toggle, .bool(true)),
     // 控制：控制条的样式与按键行为集中在一个分类，避免在「用户界面」里混放。
     .init(.playerControlBarPosition, .controls, "播放控制条", "样式", "三种位置都覆盖在画面上，不改变视频尺寸。", options([("floating", "浮动"), ("top", "顶部"), ("bottom", "底部")]), .text("floating")),
     .init(.playerControlBarIdleDelay, .controls, "播放控制条", "自动隐藏延迟", "鼠标停止移动且不在控制条上时，等待这么久后隐藏。", .number(0.5...10, step: 0.5), .number(2.5)),

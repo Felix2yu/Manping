@@ -914,6 +914,7 @@ import WebKit
       pgcPlayback?.automaticSkipChanged()
     }
     cdn.apply(settings, systemLowData: systemLowData)
+    miniPlayer.setAlwaysOnTop(settings.bool(.miniPlayerAlwaysOnTop))
   }
 
   /// System Low Data Mode is per Wi-Fi network; re-apply settings when it changes so covers,
