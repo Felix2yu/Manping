@@ -189,6 +189,13 @@ enum MpvParkingBudget {
     guard !closing, !terminalFailure else { return nil }
     return RecoveryIdentity(media: generation, intent: displayRevision)
   }
+  /// Media that is being replaced or discarded: stale buffer samples and pause confirmation
+  /// stop applying to the new generation.
+  func advanceMediaGeneration() {
+    generation += 1
+    knownBufferedAhead = nil
+    confirmedEnginePause = nil
+  }
   var powerAssertionHeld: Bool { sleepGuard.held }
   var onExplicitPlay: (() -> Void)?
   /// Playback restarted from zero after reaching the end (any play toggle, click or shortcut);
@@ -753,12 +760,10 @@ enum MpvParkingBudget {
     // `sub-delay` is file-local state in mpv; start every video from a known zero offset.
     resetSubtitleDelay()
     if let engine { bili_mpv_pause_intent(engine, paused ? 1 : 0) }
-    generation += 1
-    knownBufferedAhead = nil
+    advanceMediaGeneration()
     terminalFailure = false
     terminalFailureAt = nil
     resetPlaybackEnd()
-    confirmedEnginePause = nil
     chapters = []
     danmakuClock.reset()
     liveText.clear()
@@ -804,12 +809,11 @@ enum MpvParkingBudget {
   }
   /// Terminal recovery failure: cancel the pending load and stop mpv before showing retry UI.
   func failPlayback(_ message: String) {
-    generation += 1
+    advanceMediaGeneration()
     pending = nil
     terminalFailure = true
     terminalFailureAt = ProcessInfo.processInfo.systemUptime
     buffering = false
-    knownBufferedAhead = nil
     bufferWaitRevision &+= 1
     time = 0
     duration = 0
@@ -900,8 +904,8 @@ enum MpvParkingBudget {
     if args == ["cycle", "pause"] { togglePause(); return }
     if args.count >= 3, args[0] == "set", args[1] == "pause" { set("pause", args[2]); return }
     if args.first == "stop" || args.first == "loadfile" {
+      advanceMediaGeneration()
       displayRevision &+= 1
-      knownBufferedAhead = nil
     }
     if let external, !closing { external.command(args); return }
     guard let engine, !closing else { return }
