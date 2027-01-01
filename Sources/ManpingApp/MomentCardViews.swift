@@ -303,10 +303,12 @@ private struct MomentImageGallery: View {
     VStack(spacing: 12) {
       HStack {
         Button { index = max(0, index - 1) } label: { Image(systemName: "chevron.left") }
-          .buttonStyle(AppButtonStyle(size: .small, iconOnly: true)).disabled(index == 0)
+          .buttonStyle(AppButtonStyle(size: .small, iconOnly: true))
+          .keyboardShortcut(.leftArrow, modifiers: []).disabled(index == 0)
         Text("\(index + 1) / \(images.count)").font(Theme.Font.caption.monospacedDigit())
         Button { index = min(images.count - 1, index + 1) } label: { Image(systemName: "chevron.right") }
-          .buttonStyle(AppButtonStyle(size: .small, iconOnly: true)).disabled(index >= images.count - 1)
+          .buttonStyle(AppButtonStyle(size: .small, iconOnly: true))
+          .keyboardShortcut(.rightArrow, modifiers: []).disabled(index >= images.count - 1)
         Spacer()
         Button("查看原图") { if images.indices.contains(index) { NSWorkspace.shared.open(images[index]) } }
           .buttonStyle(AppButtonStyle(size: .small))

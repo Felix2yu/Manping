@@ -204,5 +204,13 @@ import XCTest
     XCTAssertNil(AppDelegate.menuKeyCharacter(event("", modifiers: .command), flags: .command))
   }
 
+  /// 监听闭包返回 nil 表示按键已被消费；可选链会把 nil 扁平化成"原样返回"，让事件继续送到
+  /// AppKit 并触发提示音，因此监听入口必须保持 nil 语义。
+  func testMonitorKeepsConsumedEventsDropped() {
+    let press = event("a")
+    XCTAssertNil(PlaybackKeyboardRouter.monitor(press, through: { _ in nil }))
+    XCTAssertTrue(PlaybackKeyboardRouter.monitor(press, through: { $0 }) === press)
+  }
+
   private let rightKey = "\u{f702}"
 }

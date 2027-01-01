@@ -977,6 +977,13 @@ import SwiftUI
       default: return true
       }
     }
+    return consumesUnavailableMenuShortcut(event)
+  }
+  /// A menu key equivalent whose command refuses to validate makes AppKit beep; consume it so
+  /// the key is quiet in every window, not only on the pages.
+  func consumesUnavailableMenuShortcut(_ event: NSEvent) -> Bool {
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+      .subtracting([.capsLock, .function, .numericPad])
     guard flags.contains(.command) || flags.contains(.option) || flags.contains(.control),
       let key = Self.menuKeyCharacter(event, flags: flags),
       let item = menuItem(matching: key, modifiers: flags, in: NSApp.mainMenu)

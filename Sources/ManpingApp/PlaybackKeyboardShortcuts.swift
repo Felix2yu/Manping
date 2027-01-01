@@ -176,13 +176,23 @@ enum PlaybackKeyboardInput {
 
   init(delegate: AppDelegate) { self.delegate = delegate }
 
+  /// A local monitor consumes an event by returning nil. Optional chaining flattens that nil:
+  /// `self?.keyDown(event) ?? event` would substitute the event back and deliver it to AppKit,
+  /// which then beeps for any key it cannot match. Route through here so a nil stays a nil.
+  static func monitor(_ event: NSEvent, through route: (NSEvent) -> NSEvent?) -> NSEvent? {
+    route(event)
+  }
+
   func install() {
     guard downMonitor == nil else { return }
+    for window in NSApp.windows { KeyBeepSuppressor.adopt(window) }
     downMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      self?.keyDown(event) ?? event
+      guard let self else { return event }
+      return Self.monitor(event, through: self.keyDown)
     }
     upMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
-      self?.keyUp(event) ?? event
+      guard let self else { return event }
+      return Self.monitor(event, through: self.keyUp)
     }
     clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
       PlaybackKeyboardInput.resignFocusForOutsideClick(event)
@@ -208,12 +218,29 @@ enum PlaybackKeyboardInput {
   }
 
   private func keyDown(_ event: NSEvent) -> NSEvent? {
-    guard let delegate, let key = NSApp.keyWindow else { return event }
+    guard let delegate,
+      let key = NSApp.keyWindow ?? event.window ?? NSApp.modalWindow
+    else { return event }
+    // Every key window — main, settings, sheet, popover, alert — ends its responder chain with a
+    // silent sink, so a key no control handles never reaches AppKit's system alert sound.
+    KeyBeepSuppressor.adopt(key)
+    // An NSAlert's accessory text field interprets Escape as `cancel:` and beeps when the alert's
+    // responder chain has no answer. Dropping the field editor lets the alert's own cancel button
+    // handle Escape normally, without the alert sound.
+    if event.keyCode == 53, let modal = NSApp.modalWindow, modal === key {
+      modal.makeFirstResponder(nil)
+    }
     // Sheets, alerts and popovers own the keyboard: Esc there cancels the dialog. Without this
     // guard the router matched Esc as 退出播放 and closed the whole standalone window under a
     // favorites sheet.
     guard PlaybackKeyboardInput.routesKeys(to: key, contentWindows: delegate.model.contentWindows) else {
-      return event
+      // A dialog text field turns Escape into a command its window cannot answer and beeps;
+      // dropping the field editor lets the dialog's own cancel path answer it instead.
+      if event.keyCode == 53, PlaybackKeyboardInput.blocksShortcut(key.firstResponder) {
+        key.makeFirstResponder(nil)
+      }
+      // An unavailable menu shortcut beeps in an auxiliary window just as it does on a page.
+      return delegate.consumesUnavailableMenuShortcut(event) ? nil : event
     }
     if PlaybackKeyboardInput.blocksShortcut(key.firstResponder) {
       guard event.keyCode == 53 else { return event }
