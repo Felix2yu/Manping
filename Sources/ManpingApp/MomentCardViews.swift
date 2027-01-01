@@ -201,7 +201,11 @@ private enum MomentMedia {
     return VideoCover.count(views)
   }
   /// PGC episodes have no bvid, so bili-history only tracks ordinary videos here.
-  var bvid: String? { if case .video(let video) = self { return video.bvid }; return nil }
+  /// Uses `watchBVID` like `VideoCard` so aid-only dynamic cards still hit the watch cache.
+  var bvid: String? {
+    if case .video(let video) = self, !video.watchBVID.isEmpty { return video.watchBVID }
+    return nil
+  }
   var isMemberOnly: Bool { if case .video(let video) = self { return video.isMemberOnly }; return false }
   var video: Video? { if case .video(let video) = self { return video }; return nil }
   @MainActor func open(model: AppModel) {

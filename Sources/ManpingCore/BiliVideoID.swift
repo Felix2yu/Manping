@@ -20,4 +20,33 @@ public enum BiliVideoID {
     }
     return "BV1" + String(body)
   }
+
+  /// Recovers a video identity from a Bilibili link when the dynamic card omits `bvid`/`avid`.
+  /// Personal dynamics (`DynAllPersonal`) can carry only `uri`/`jump_url`, so without this the
+  /// cover cannot query bili-history and the 已看 mark is missing.
+  public static func videoIdentity(from raw: String?) -> (bvid: String, aid: Int64?)? {
+    guard let raw, !raw.isEmpty else { return nil }
+    if let bvid = bvid(from: raw) { return (bvid, nil) }
+    if let aid = aid(from: raw) { return (bvid(fromAid: aid) ?? "", aid) }
+    return nil
+  }
+
+  public static func bvid(from raw: String) -> String? {
+    guard let match = raw.firstMatch(of: /BV[0-9A-Za-z]{10}/) else { return nil }
+    return String(match.output)
+  }
+
+  public static func aid(from raw: String) -> Int64? {
+    let patterns: [Regex<(Substring, Substring)>] = [
+      /av(\d+)/,
+      /[?&]aid=(\d+)/,
+      /bilibili:\/\/video\/(\d+)/,
+      /\/video\/(\d+)/,
+    ]
+    for pattern in patterns {
+      guard let match = raw.firstMatch(of: pattern), let aid = Int64(match.1), aid > 0 else { continue }
+      return aid
+    }
+    return nil
+  }
 }

@@ -25,4 +25,13 @@ final class BiliVideoIDTests: XCTestCase {
     XCTAssertEqual(video.watchBVID, "BV1sample001")
     XCTAssertEqual(Video(bvid: "", title: "无标识").watchBVID, "")
   }
+
+  func testVideoIdentityFromDynamicLinks() {
+    XCTAssertEqual(BiliVideoID.videoIdentity(from: "https://www.bilibili.com/video/BV17x411w7KC/")?.bvid, "BV17x411w7KC")
+    XCTAssertEqual(BiliVideoID.videoIdentity(from: "bilibili://video/170001")?.bvid, "BV17x411w7KC")
+    XCTAssertEqual(BiliVideoID.videoIdentity(from: "bilibili://video/170001")?.aid, 170_001)
+    XCTAssertEqual(BiliVideoID.videoIdentity(from: "https://www.bilibili.com/video/av170001")?.bvid, "BV17x411w7KC")
+    XCTAssertEqual(BiliVideoID.videoIdentity(from: "bilibili://video?aid=170001")?.bvid, "BV17x411w7KC")
+    XCTAssertNil(BiliVideoID.videoIdentity(from: "https://www.bilibili.com/read/cv123"))
+  }
 }

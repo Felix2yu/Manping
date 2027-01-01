@@ -78,18 +78,25 @@ enum BiliRPCAdapter {
     let content: RPCDynamicContent
     switch main?.moduleItem {
     case .dynArchive(let video):
+      // 个人动态（DynAllPersonal）的投稿卡片可能只带跳转链接，不带 avid/bvid；观看状态
+      // 以 BV 号为键，缺了它两处个人动态都会丢掉「已看」标记，因此按链接补回身份。
+      let link = [video.uri, video.jumpURL, video.inlineURL].first { !$0.isEmpty } ?? ""
+      let fallback = video.bvid.isEmpty || video.avid <= 0
+        ? BiliVideoID.videoIdentity(from: link) : nil
+      let aid = video.avid > 0 ? video.avid : (fallback?.aid ?? 0)
+      let bvid = video.bvid.isEmpty ? (fallback?.bvid ?? "") : video.bvid
       if video.isPGC {
         content = .episode(
           RPCEpisodeCard(
-            aid: video.avid, cid: video.cid, episodeID: video.episodeID,
-            seasonID: video.pgcSeasonID, title: video.title, cover: url(video.cover), uri: video.uri
+            aid: aid, cid: video.cid, episodeID: video.episodeID,
+            seasonID: video.pgcSeasonID, title: video.title, cover: url(video.cover), uri: link
           ))
       } else {
         content = .video(
           RPCVideoCard(
-            aid: video.avid, bvid: video.bvid, cid: video.cid,
+            aid: aid, bvid: bvid, cid: video.cid,
             title: video.title, cover: url(video.cover), author: user, duration: video.duration,
-            views: Int64(video.view), uri: video.uri,
+            views: Int64(video.view), uri: link,
             isMemberOnly: video.badge.contains { Video.badgeMentionsMemberOnly($0.text) }))
       }
     case .dynPgc(let episode):

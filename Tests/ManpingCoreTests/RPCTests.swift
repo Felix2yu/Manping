@@ -407,6 +407,30 @@ final class RPCTests: XCTestCase, @unchecked Sendable {
     let encoded = try JSONEncoder().encode(page)
     XCTAssertEqual(try JSONDecoder().decode(RPCDynamicPage.self, from: encoded), page)
   }
+  func testPersonalDynamicWithLinkOnlyVideoStillHasWatchKey() async throws {
+    var item = Bilibili_App_Dynamic_V2_DynamicItem()
+    item.extend.dynIDStr = "personal-link-only"
+    item.cardType = .av
+    var archive = Bilibili_App_Dynamic_V2_MdlDynArchive()
+    archive.title = "个人动态视频"
+    archive.uri = "bilibili://video/170001"
+    var module = Bilibili_App_Dynamic_V2_Module()
+    module.moduleType = .moduleDynamic
+    module.moduleDynamic.moduleItem = .dynArchive(archive)
+    item.modules = [module]
+    var personal = Bilibili_App_Dynamic_V2_DynAllPersonalReply()
+    personal.list = [item]
+    let fixture = RPCFixtureTransport([
+      BiliRPCMethod.dynAllPersonal.rawValue: try personal.serializedData(),
+    ])
+    let rpc = service(fixture, auth: try await auth())
+    let page = try await rpc.dynamics(.userAll(mid: 42, offset: ""))
+    guard case .video(let card) = page.items.first?.content else { return XCTFail("video") }
+    XCTAssertEqual(card.aid, 170_001)
+    XCTAssertEqual(card.bvid, "BV17x411w7KC")
+    guard case .video(let video) = LibraryEntry.rpcVideo(card).destination else { return XCTFail("destination") }
+    XCTAssertEqual(video.watchBVID, "BV17x411w7KC")
+  }
   func testHistoryPopularRankAndRoutes() async throws {
     let fixture = RPCFixtureTransport([
       BiliRPCMethod.history.rawValue: try data("history"),
