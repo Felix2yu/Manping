@@ -292,6 +292,13 @@ private struct MomentImageGallery: View {
   @State var index: Int
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var scheme
+  /// 预览窗口跟随主窗口，避免固定的 760×620 在大窗口里显得过小、竖图两侧留白过多。
+  private var viewerSize: CGSize {
+    let host = NSApp.mainWindow?.frame.size ?? NSScreen.main?.visibleFrame.size
+      ?? CGSize(width: 1280, height: 800)
+    return CGSize(width: min(1600, max(900, host.width * 0.86)),
+                  height: min(1100, max(700, host.height * 0.86)))
+  }
   var body: some View {
     VStack(spacing: 12) {
       HStack {
@@ -306,9 +313,11 @@ private struct MomentImageGallery: View {
         Button("关闭") { dismiss() }.buttonStyle(AppButtonStyle(role: .primary, size: .small)).keyboardShortcut(.cancelAction)
       }
       if images.indices.contains(index) {
-        CachedImage(url: images[index]).scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+        CachedImage(url: images[index], maxPixelSize: 2400)
+          .scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-    }.padding(16).frame(width: 760, height: 620).foregroundStyle(Theme.text(scheme))
+    }.padding(16).frame(width: viewerSize.width, height: viewerSize.height)
+      .foregroundStyle(Theme.text(scheme))
   }
 }
 
