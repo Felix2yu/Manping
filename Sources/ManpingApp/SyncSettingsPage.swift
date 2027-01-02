@@ -17,7 +17,7 @@ struct SyncSettingsPage: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
-      Text("iCloud 同步").font(Theme.Font.section).padding(.leading, 10)
+      Text("iCloud 同步").font(Theme.Font.section).foregroundStyle(Theme.text(scheme)).padding(.leading, 10)
       SettingsSectionCard(title: "同步", footer: "同步内容：应用设置、推荐屏蔽列表、弹幕偏好与屏蔽规则。不同步：登录账号信息与 Cookies、AI 密钥、代理密码、弹幕内容本体。"
         + "登录凭据与本机硬件绑定，换机需要重新登录。文件由 iCloud 云盘传输与静态加密，但不是端到端加密。") {
         SettingsCardRow(
@@ -37,7 +37,10 @@ struct SyncSettingsPage: View {
           SettingsCardRow(title: folderName, detail: sync.folderPath ?? "", controlWidth: 220) {
             HStack(spacing: 8) {
               Button("在访达中显示") { sync.openFolder() }
-              Button("更换…") { chooseFolder() }.disabled(busy)
+                .buttonStyle(AppButtonStyle(size: .small))
+              Button("更换…") { chooseFolder() }
+                .buttonStyle(AppButtonStyle(size: .small))
+                .disabled(busy)
             }
           }
         }
@@ -52,14 +55,13 @@ struct SyncSettingsPage: View {
               HStack(spacing: 8) {
                 if sync.state == .working || busy { ProgressView().controlSize(.small) }
                 Button("立即同步") { Task { await sync.syncNow() } }
+                  .buttonStyle(AppButtonStyle(size: .small))
                   .disabled(sync.state == .working || busy)
               }
             }
             if let note {
               Hairline().padding(.leading, 14)
-              Text(note).font(Theme.Font.caption).foregroundStyle(Theme.danger(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+              SettingsStatusLine(message: note, tone: .danger)
                 .padding(.horizontal, 14).padding(.vertical, 10)
             }
             if !sync.conflicts.isEmpty {
@@ -94,7 +96,9 @@ struct SyncSettingsPage: View {
             title: "删除云端的同步文件",
             detail: "只影响这个文件夹里的同步文件，不影响本机数据，也不会删除其他设置。",
             controlWidth: 180) {
-            Button("删除云端的同步文件…") { confirmsDelete = true }.disabled(busy)
+            Button("删除云端的同步文件…") { confirmsDelete = true }
+              .buttonStyle(AppButtonStyle(role: .destructive, size: .small))
+              .disabled(busy)
           }
         }
       }
@@ -120,7 +124,6 @@ struct SyncSettingsPage: View {
   }
 
   private var statusText: String {
-    if let note { return note }
     switch sync.state {
     case .off: return "同步已关闭"
     case .working: return "正在同步…"

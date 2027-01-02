@@ -452,6 +452,8 @@ enum SettingsSearch {
   private static let entries: [SettingsSearchResult] = [
     .init(id: "virtual.openMode", title: "打开视频时", detail: "在主窗口、全屏、小窗或独立窗口中开始播放。",
       context: "通用 › 行为", destination: .card(.general, "行为")),
+    .init(id: "virtual.playlistEnd", title: "列表播完后", detail: "当前列表结束后停止播放，或继续播放相关推荐。",
+      context: "播放 › 连续播放", destination: .card(.playback, "连续播放")),
     .init(id: "page.playerBar", title: "播放控制条", detail: "样式、自动隐藏、方向键与图标排序。",
       context: "控制", destination: .page(.playerBar)),
     .init(id: "page.filters", title: "推荐过滤", detail: "首页推荐的一级/二级分区与 UP 主过滤规则。",
@@ -558,7 +560,7 @@ struct SettingsSectionCard<Content: View>: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(title).font(Theme.Font.section).padding(.leading, 10)
+      Text(title).font(Theme.Font.section).foregroundStyle(Theme.text(scheme)).padding(.leading, 10)
       VStack(spacing: 0) { content }.cardSurface(scheme)
       if let footer {
         Text(footer).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
@@ -576,10 +578,12 @@ private struct SettingsBackupContent: View {
     VStack(spacing: 0) {
       SettingsCardRow(title: "导出非敏感设置", detail: "保存为 JSON 文件，可用于迁移到另一台 Mac。") {
         Button("导出设置…") { settings.exportSettings() }
+          .buttonStyle(AppButtonStyle(size: .small))
       }
       Hairline().padding(.leading, 14)
       SettingsCardRow(title: "从备份恢复", detail: "替换备份中非敏感设置的当前值，其他设置保持不变。") {
         Button("导入设置…") { settings.importSettings() }
+          .buttonStyle(AppButtonStyle(size: .small))
       }
       Hairline().padding(.leading, 14)
       Text("不包含登录、AI、代理密码及自建历史服务器地址。导入前会验证整个文件，验证失败时不会更改任何设置。")
@@ -587,8 +591,8 @@ private struct SettingsBackupContent: View {
         .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14).padding(.vertical, 12)
       if let status = settings.status {
         Hairline().padding(.leading, 14)
-        Text(status).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-          .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14).padding(.vertical, 10)
+        SettingsStatusLine(message: status, tone: SettingsStatusLine.tone(for: status))
+          .padding(.horizontal, 14).padding(.vertical, 10)
       }
     }
   }
@@ -649,6 +653,7 @@ private struct SettingsGroupSection: View {
       SettingsSectionCard(title: "图片缓存") {
         SettingsCardRow(title: "封面与头像缓存", detail: "清除后浏览时会重新下载图片。") {
           Button(settings.clearing ? "正在清除…" : "清除图片缓存") { confirmClear = true }
+            .buttonStyle(AppButtonStyle(size: .small))
             .disabled(!settings.canClearImages)
         }
       }
@@ -670,13 +675,14 @@ private struct SettingsGroupSection: View {
   }
 
   @ViewBuilder private func cardRows(_ section: (title: String, descriptors: [MacSettingDescriptor])) -> some View {
-    if section.descriptors.contains(where: { MacSettingsCatalog.openModeKeys.contains($0.key) }) {
+    if group == .general, section.title == "行为" {
       openModeRow
       Hairline().padding(.leading, 14)
     }
     let rows = section.descriptors.filter {
       !MacSettingsCatalog.openModeKeys.contains($0.key)
         && !MacSettingsCatalog.playerBarKeys.contains($0.key)
+        && !MacSettingsCatalog.playlistEndKeys.contains($0.key)
     }
     ForEach(rows, id: \.key) { descriptor in
       row(for: descriptor)
@@ -686,17 +692,35 @@ private struct SettingsGroupSection: View {
   }
 
   @ViewBuilder private func row(for descriptor: MacSettingDescriptor) -> some View {
-    SettingRow(settings: settings, descriptor: descriptor, card: true)
+    if descriptor.key == .historyServer {
+      HistoryServerSettingRow(settings: settings, store: model.watchHistory, descriptor: descriptor)
+    } else {
+      SettingRow(settings: settings, descriptor: descriptor)
+    }
   }
 
   private var openModeRow: some View {
-    SettingsCardRow(title: "打开视频时", detail: "视频在哪里开始播放。") {
-      Picker("", selection: Binding(get: { MacOpenMode(settings.values) }, set: { mode in
-        for (key, value) in mode.values { settings.set(key, value) }
-      })) {
-        ForEach(MacOpenMode.allCases, id: \.self) { Text($0.title).tag($0) }
-      }.labelsHidden()
+    SettingsCardRow(title: "打开视频时", detail: "视频在哪里开始播放。", controlWidth: SettingsForm.choiceWidth) {
+      SettingsMenuPicker(
+        options: MacOpenMode.allCases.map { (value: $0, title: $0.title) },
+        selection: Binding(get: { MacOpenMode(settings.values) }, set: { mode in
+          for (key, value) in mode.values { settings.set(key, value) }
+        }))
     }
+  }
+
+  private var playlistEndRow: some View {
+    let enabled = settings.values.bool(.autoNext)
+    return SettingsCardRow(title: "列表播完后",
+      detail: enabled ? "当前列表结束后是直接停止，还是继续播放相关推荐。"
+        : "需先开启「\(SettingsDependency.title(.autoNext))」。",
+      controlWidth: SettingsForm.choiceWidth) {
+      SettingsMenuPicker(
+        options: MacPlaylistEndMode.allCases.map { (value: $0, title: $0.title) },
+        selection: Binding(get: { MacPlaylistEndMode(settings.values) }, set: { mode in
+          for (key, value) in mode.values { settings.set(key, value) }
+        }))
+    }.disabled(!enabled)
   }
 
   @ViewBuilder private func trailingRows(_ section: String) -> some View {
@@ -707,6 +731,9 @@ private struct SettingsGroupSection: View {
     case (.danmaku, "显示与屏蔽"):
       Hairline().padding(.leading, 14)
       DanmakuShieldEditor(style: .settings).padding(.vertical, 4)
+    case (.playback, "连续播放"):
+      Hairline().padding(.leading, 14)
+      playlistEndRow
     case (.playback, "省电"):
       Hairline().padding(.leading, 14)
       SettingsCardRow(title: "当前状态", detail: "自动模式根据电池和机身温度调整。") {
@@ -719,6 +746,7 @@ private struct SettingsGroupSection: View {
       Hairline().padding(.leading, 14)
       SettingsCardRow(title: "截取当前画面", detail: "按上面的格式和位置保存正在播放的画面。") {
         Button("截取画面") { settings.takeScreenshot() }
+          .buttonStyle(AppButtonStyle(size: .small))
           .disabled(!model.canTakeScreenshot || model.screenshotBusy)
       }
     default:
@@ -732,36 +760,72 @@ private struct SettingsGroupSection: View {
   }
 }
 
+/// 服务器地址行需要在输入过程中即时显示格式错误，而 `addressInvalid` 发布在
+/// `WatchHistoryStore` 上，因此单独观察它并转成 `SettingRow` 的行内错误。
+private struct HistoryServerSettingRow: View {
+  @ObservedObject var settings: M7SettingsModel
+  @ObservedObject var store: WatchHistoryStore
+  let descriptor: MacSettingDescriptor
+
+  var body: some View {
+    SettingRow(settings: settings, descriptor: descriptor,
+      error: settings.values.bool(.historySync) && store.addressInvalid
+        ? "地址格式不正确，请输入以 http:// 或 https:// 开头的完整地址。" : nil)
+  }
+}
+
 /// 设置 › 隐私 › bili-history: the credential never enters the preferences store.
+/// 服务器地址与令牌都在「同步 bili-history 观看记录」开启后才可用；连接结果按语气着色。
 private struct WatchHistoryTokenRow: View {
   @ObservedObject var store: WatchHistoryStore
   @Environment(\.colorScheme) private var scheme
   @State private var testing = false
   @State private var confirmClear = false
+
+  private var dependencyTitle: String { SettingsDependency.title(.historySync) }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      SettingsCardRow(title: "服务器访问令牌", detail: "服务器设置了 api_token 时填写；只保存在本机加密存储。") {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingsCardRow(
+        title: "服务器访问令牌",
+        detail: store.enabled ? "服务器设置了 api_token 时填写；只保存在本机加密存储。"
+          : "需先开启「\(dependencyTitle)」。") {
         HStack(spacing: 8) {
-          SecureField("可选", text: Binding(get: { store.tokenDraft }, set: { store.setTokenDraft($0) }))
-            .textFieldStyle(.roundedBorder).labelsHidden()
+          SettingsSecureField(prompt: "API 令牌（可选）", text: Binding(
+            get: { store.tokenDraft }, set: { store.setTokenDraft($0) }))
+            .frame(width: 168)
           // 地址非法时也要能点：由 testConnection 给出具体原因，而不是静默禁用按钮。
           Button {
             guard !testing else { return }
             testing = true
             Task { await store.testConnection(); testing = false }
           } label: {
-            if testing { ProgressView().controlSize(.small) } else { Text("测试连接") }
-          }.fixedSize().disabled(testing)
+            if testing {
+              ProgressView().controlSize(.small).frame(width: 60)
+            } else {
+              Text("测试连接")
+            }
+          }
+          .buttonStyle(AppButtonStyle(size: .small))
+          .fixedSize()
+          .disabled(testing)
         }
       }
+      .disabled(!store.enabled)
+
       if let status = store.serverStatus {
-        Text(status).font(Theme.Font.caption).foregroundStyle(.secondary)
+        SettingsStatusLine(message: status, tone: .warning)
+          .padding(.horizontal, 14).padding(.bottom, 10)
       }
       if let status = store.testStatus {
-        Text(status).font(Theme.Font.caption).foregroundStyle(.secondary)
+        SettingsStatusLine(message: status, tone: SettingsStatusLine.tone(for: status))
+          .padding(.horizontal, 14).padding(.bottom, 10)
       }
+
+      Hairline().padding(.leading, 14)
       SettingsCardRow(title: "本机观看状态缓存", detail: "清除后，再看列表时会重新从服务器读取观看状态和进度。") {
         Button("清除本机缓存") { confirmClear = true }
+          .buttonStyle(AppButtonStyle(size: .small))
       }
     }
     .confirmationDialog("清除本机观看状态缓存？", isPresented: $confirmClear) {
@@ -783,11 +847,21 @@ private struct PowerStatusLine: View {
 struct SettingLabel: View {
   let title: String
   var detail = ""
+  /// 内联校验或操作错误，显示在说明下方；与依赖禁用提示分开，避免覆盖原始说明。
+  var error: String? = nil
+  @Environment(\.colorScheme) private var scheme
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       Text(title)
       if !detail.isEmpty {
-        Text(detail).font(Theme.Font.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(detail).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let error {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+          Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10, weight: .medium))
+          Text(error).font(Theme.Font.caption).fixedSize(horizontal: false, vertical: true)
+        }.foregroundStyle(Theme.danger(scheme))
       }
     }
   }
@@ -795,7 +869,7 @@ struct SettingLabel: View {
 
 /// How a number setting reads: 倍速 as 「1.0×」, durations in 秒, volume and opacity in %,
 /// cache sizes in MB, matching the titles and notes in the catalog.
-private struct NumberUnit {
+struct NumberUnit {
   var symbol = ""
   var scale = 1.0
   var fractionDigits: ClosedRange<Int> = 0...2
@@ -808,6 +882,7 @@ private struct NumberUnit {
     case .liveDanmakuAggregationSimilarity: symbol = "%"; scale = 100; fractionDigits = 0...0
     case .volume, .maxVolume: symbol = "%"; fractionDigits = 0...0
     case .danmakuOpacity: symbol = "%"; scale = 100; fractionDigits = 0...0
+    case .danmakuFontSize: symbol = "pt"; fractionDigits = 0...0
     case .cacheMB, .backCacheMB: symbol = "MB"; fractionDigits = 0...0
     default: break
     }
@@ -819,21 +894,23 @@ private struct NumberUnit {
 struct SettingsCardRow<Control: View>: View {
   let title: String
   var detail = ""
+  var error: String? = nil
   var controlWidth: CGFloat = 260
   let control: Control
   @Environment(\.colorScheme) private var scheme
 
-  init(title: String, detail: String = "", controlWidth: CGFloat = 260,
+  init(title: String, detail: String = "", error: String? = nil, controlWidth: CGFloat = 260,
     @ViewBuilder control: () -> Control) {
     self.title = title
     self.detail = detail
+    self.error = error
     self.controlWidth = controlWidth
     self.control = control()
   }
 
   var body: some View {
     HStack(alignment: .center, spacing: 16) {
-      SettingLabel(title: title, detail: detail).frame(maxWidth: .infinity, alignment: .leading)
+      SettingLabel(title: title, detail: detail, error: error).frame(maxWidth: .infinity, alignment: .leading)
       // The width is a ceiling, not a reservation: a short value such as 「默认位置」 must not
       // steal space from the explanation on its left.
       control.frame(maxWidth: controlWidth, alignment: .trailing)
@@ -845,101 +922,86 @@ struct SettingsCardRow<Control: View>: View {
 struct SettingRow: View {
   @ObservedObject var settings: M7SettingsModel
   let descriptor: MacSettingDescriptor
-  /// `true` renders the IINA-style card row; `false` keeps the native `Form` row used by the
-  /// player-bar editor.
-  var card = false
+  /// 行内校验错误（如服务器地址格式不正确），显示在原始说明下方。
+  var error: String? = nil
   private var key: MacSettingKey { descriptor.key }
-  private var reason: String? { settings.reason(descriptor) }
-  private var label: SettingLabel {
-    SettingLabel(title: descriptor.title, detail: reason.map { "不可用：\($0)" } ?? descriptor.detail)
+  private var capabilityReason: String? { settings.reason(descriptor) }
+  private var dependency: String? { SettingsDependency.requirement(for: key, values: settings.values) }
+  private var isDisabled: Bool { capabilityReason != nil || dependency != nil }
+  private var detail: String {
+    if let capabilityReason { return "不可用：\(capabilityReason)" }
+    if let dependency { return dependency }
+    return descriptor.detail
   }
-  private var cardDetail: String { reason.map { "不可用：\($0)" } ?? descriptor.detail }
 
   var body: some View {
-    Group {
-      if card {
-        SettingsCardRow(title: descriptor.title, detail: cardDetail,
-          controlWidth: controlWidth) { control }
-      } else {
-        formBody
-      }
-    }.disabled(reason != nil)
+    SettingsCardRow(title: descriptor.title, detail: detail,
+      error: isDisabled ? nil : error, controlWidth: controlWidth) { control }
+      .disabled(isDisabled)
   }
 
-  @ViewBuilder private var formBody: some View {
-    switch descriptor.control {
-    case .toggle:
-      Toggle(isOn: Binding(get: { settings.values.bool(key) }, set: { settings.set(key, .bool($0)) })) { label }
-        .toggleStyle(.switch).controlSize(.small)
-    case .choice(let choices):
-      Picker(selection: Binding(get: { choices.firstIndex { $0.value == settings.values[key] } ?? 0 },
-        set: { settings.set(key, choices[$0].value) })) {
-        ForEach(choices.indices, id: \.self) { Text(choices[$0].title).tag($0) }
-      } label: { label }
-    case .number, .text, .color, .directory, .executable:
-      LabeledContent { control } label: { label }
-    }
-  }
-
-  /// The control alone, so the same binding drives both form rows and card rows.
   @ViewBuilder private var control: some View {
     switch descriptor.control {
     case .toggle:
       Toggle("", isOn: Binding(get: { settings.values.bool(key) }, set: { settings.set(key, .bool($0)) }))
         .toggleStyle(.switch).controlSize(.small).labelsHidden()
     case .choice(let choices):
-      Picker("", selection: Binding(get: { choices.firstIndex { $0.value == settings.values[key] } ?? 0 },
-        set: { settings.set(key, choices[$0].value) })) {
-        ForEach(choices.indices, id: \.self) { Text(choices[$0].title).tag($0) }
-      }.labelsHidden()
+      SettingsMenuPicker(
+        options: choices.indices.map { (value: $0, title: choices[$0].title) },
+        selection: Binding(
+          get: { choices.firstIndex { $0.value == settings.values[key] } ?? 0 },
+          set: { settings.set(key, choices[$0].value) }),
+        width: SettingsForm.choiceWidth,
+        help: descriptor.title)
     case .number(let range, let step):
       let unit = NumberUnit(key)
       // Shown in the unit's scale (opacity as a percentage); stored as the catalog defines it.
       let value = Binding(get: { settings.values.number(key) * unit.scale },
         set: { settings.set(key, .number($0 / unit.scale)) })
-      HStack(spacing: 6) {
-        HStack(spacing: 2) {
-          TextField("", value: value, format: .number.precision(.fractionLength(unit.fractionDigits)))
-            .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 64).labelsHidden()
-          if !unit.symbol.isEmpty {
-            Text(unit.symbol).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-          }
-        }
-        Stepper("", value: value, in: range.lowerBound * unit.scale...range.upperBound * unit.scale,
-          step: step * unit.scale).labelsHidden()
-      }
+      SettingsNumberField(title: descriptor.title, value: value,
+        range: range.lowerBound * unit.scale...range.upperBound * unit.scale,
+        step: step * unit.scale, unit: unit)
     case .text:
-      TextField(textPlaceholder, text: Binding(
-        get: { settings.values.text(key) },
-        set: { settings.set(key, .text($0)) }))
-        .textFieldStyle(.roundedBorder).frame(width: 260, alignment: .trailing)
-        .multilineTextAlignment(.trailing).labelsHidden()
-        .help(key == .downloadNamingTemplate
-          ? "可用占位符：{up} UP 主、{title} 标题、{bvid} BV 号、{cid} 分 P 编号、{page} 分 P 序号、{date} 投稿日期。未知占位符原样保留；多 P 未写 {page} 时自动补序号。"
-          : "")
+      let binding = Binding(get: { settings.values.text(key) }, set: { settings.set(key, .text($0)) })
+      TextField(descriptor.title, text: binding,
+        prompt: textPlaceholder.isEmpty ? nil : Text(textPlaceholder))
+        .textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight))
+        .labelsHidden()
+        .frame(width: SettingsForm.textWidth)
+        .help(textHelp)
     case .color:
       HStack(spacing: 8) {
         ColorPicker("", selection: Binding(
           get: { Color(themeHex: settings.values.text(key)) },
           set: { settings.set(key, .text($0.themeHex)) }))
-          .labelsHidden().frame(width: 44, height: 22)
-        Text(settings.values.text(key)).font(Theme.Font.caption.monospacedDigit()).foregroundStyle(.secondary)
+          .labelsHidden().frame(width: 44, height: 24)
+        Text(settings.values.text(key)).font(Theme.Font.caption.monospacedDigit())
+          .foregroundStyle(Theme.secondaryText(scheme))
       }
     case .directory, .executable:
       HStack(spacing: 8) {
-        Text(pathText).font(Theme.Font.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-          .frame(maxWidth: 180, alignment: .trailing).help(settings.values.text(key))
+        Text(pathText).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+          .lineLimit(1).truncationMode(.middle)
+          .frame(maxWidth: 150, alignment: .trailing).help(settings.values.text(key))
         Button("选择…") { settings.choosePath(descriptor) }
+          .buttonStyle(AppButtonStyle(size: .small))
         if case .directory = descriptor.control {
-          Button { settings.openFolder(key) } label: { Image(systemName: "folder") }
-            .disabled(settings.values.text(key).isEmpty).help("在 Finder 中显示")
+          Button { settings.openFolder(key) } label: {
+            Image(systemName: "folder").font(.system(size: 12))
+          }
+          .buttonStyle(AppButtonStyle(role: .plain, size: .small, iconOnly: true))
+          .disabled(settings.values.text(key).isEmpty).help("在访达中显示")
         }
         if key == .customMpv || key == .customLibMpv {
-          Button("使用内置") { settings.set(key, .text("")) }.disabled(settings.values.text(key).isEmpty)
+          Button("使用内置") { settings.set(key, .text("")) }
+            .buttonStyle(AppButtonStyle(role: .plain, size: .small))
+            .disabled(settings.values.text(key).isEmpty)
         }
       }
     }
   }
+
+  @Environment(\.colorScheme) private var scheme
 
   private var controlWidth: CGFloat {
     switch descriptor.control {
@@ -958,10 +1020,51 @@ struct SettingRow: View {
     }
   }
 
+  private var textHelp: String {
+    switch key {
+    case .downloadNamingTemplate:
+      "可用占位符：{up} UP 主、{title} 标题、{bvid} BV 号、{cid} 分 P 编号、{page} 分 P 序号、{date} 投稿日期。未知占位符原样保留；多 P 未写 {page} 时自动补序号。"
+    case .historyServer:
+      "填写 bili-history 的根地址，例如 http://192.168.1.10:8899；留空则不连接。粘贴在末尾的 /api 会自动去掉。"
+    default:
+      ""
+    }
+  }
+
   private var pathText: String {
     let path = settings.values.text(key)
     if path.isEmpty { return key == .customMpv || key == .customLibMpv ? "内置" : "默认位置" }
     return (path as NSString).abbreviatingWithTildeInPath
+  }
+}
+
+/// 一个设置项依赖的开关：开关未打开时该行禁用，并在说明里指出需要先开启哪一项，
+/// 让层级关系直接可读，而不是把无效选项藏起来或静默忽略。
+enum SettingsDependency {
+  /// 返回完整的禁用说明（含「需先…」），没有依赖或依赖已满足时为 nil。
+  static func requirement(for key: MacSettingKey, values: MacSettings) -> String? {
+    switch key {
+    case .liveDanmakuAggregationWindow, .liveDanmakuAggregationSimilarity:
+      values.bool(.liveDanmakuAggregation) ? nil : "需先开启「\(title(.liveDanmakuAggregation))」。"
+    case .speed:
+      values.bool(.globalSpeed) ? nil : "需先开启「\(title(.globalSpeed))」。"
+    case .historyServer:
+      values.bool(.historySync) ? nil : "需先开启「\(title(.historySync))」。"
+    case .diskCacheDirectory:
+      values.bool(.diskCache) ? nil : "需先开启「\(title(.diskCache))」。"
+    case .powerSavingDanmaku60, .powerSavingStrong, .powerSavingLowerQuality:
+      (PowerSavingMode(rawValue: values.text(.powerSavingMode)) ?? .auto) == .off
+        ? "需先把「\(title(.powerSavingMode))」设为自动或始终。" : nil
+    case .skipNextPrompt:
+      values.bool(.autoNext) || values.bool(.autoNextPart)
+        ? nil : "需先开启「\(title(.autoNext))」或「\(title(.autoNextPart))」。"
+    default:
+      nil
+    }
+  }
+
+  static func title(_ key: MacSettingKey) -> String {
+    MacSettingsCatalog.descriptor(key).title
   }
 }
 
@@ -977,15 +1080,14 @@ private struct DanmakuAreaRow: View {
   @ObservedObject var model: AppModel
   @State private var area: Double = 1
   var body: some View {
-    SettingsCardRow(title: "显示区域", detail: "滚动和顶部弹幕可以占用的画面高度。") {
-      Picker("", selection: Binding(get: { area }, set: { value in
-        area = value
-        for player in danmakuPlayers(model) { player.setDanmakuArea(value) }
-      })) {
-        Text("四分之一").tag(0.25)
-        Text("半屏").tag(0.5)
-        Text("全屏").tag(1.0)
-      }.labelsHidden()
+    SettingsCardRow(title: "显示区域", detail: "滚动和顶部弹幕可以占用的画面高度。",
+      controlWidth: SettingsForm.choiceWidth) {
+      SettingsMenuPicker(
+        options: [(0.25, "四分之一"), (0.5, "半屏"), (1.0, "全屏")],
+        selection: Binding(get: { area }, set: { value in
+          area = value
+          for player in danmakuPlayers(model) { player.setDanmakuArea(value) }
+        }))
     }
     .onAppear { area = model.player.danmakuArea }
   }

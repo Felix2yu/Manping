@@ -114,7 +114,7 @@ struct ProxySettingsCard: View {
       HStack(spacing: 12) {
         VStack(alignment: .leading, spacing: 2) {
           Text("代理")
-          Text(Self.summary).font(Theme.Font.caption).foregroundStyle(.secondary)
+          Text(Self.summary).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
         }.frame(maxWidth: .infinity, alignment: .leading)
         statusPill
       }
@@ -144,31 +144,34 @@ struct ProxySettingsCard: View {
       }
       if model.kind != .none {
         row("服务器") {
-          TextField("服务器地址", text: $model.host, prompt: Text("proxy.example.com 或 203.0.113.5")).labelsHidden().textFieldStyle(AppTextFieldStyle())
-          TextField("端口", text: $model.port, prompt: Text("端口")).labelsHidden().textFieldStyle(AppTextFieldStyle()).monospacedDigit().frame(width: 92)
+          TextField("服务器地址", text: $model.host, prompt: Text("proxy.example.com 或 203.0.113.5"))
+            .labelsHidden().textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight))
+          TextField("端口", text: $model.port, prompt: Text("端口"))
+            .labelsHidden().textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight))
+            .monospacedDigit().frame(width: 92)
         }
         if model.kind == .socks5 {
-          row("用户名") { TextField("用户名", text: $model.username, prompt: Text("可选")).labelsHidden().textFieldStyle(AppTextFieldStyle()) }
+          row("用户名") {
+            TextField("用户名", text: $model.username, prompt: Text("可选"))
+              .labelsHidden().textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight))
+          }
         }
         if model.kind == .shadowsocks || (model.kind == .socks5 && !model.username.isEmpty) {
           row("密码") {
-            SecureField(model.passwordPlaceholder, text: $model.password, prompt: Text(model.passwordPlaceholder)).labelsHidden().textFieldStyle(AppTextFieldStyle())
+            SettingsSecureField(prompt: model.passwordPlaceholder, text: $model.password)
+              .frame(width: 150)
             if model.kind == .shadowsocks {
-              Menu {
-                Picker("加密方式", selection: $model.cipher) { ForEach(ShadowsocksTunnel.Cipher.allCases) { Text($0.rawValue).tag($0) } }
-                  .pickerStyle(.inline).labelsHidden()
-              } label: { MenuLabel(title: model.cipher.rawValue) }
-                .appMenuStyle().accessibilityLabel("加密方式")
+              SettingsMenuPicker(
+                options: ShadowsocksTunnel.Cipher.allCases.map { (value: $0, title: $0.rawValue) },
+                selection: $model.cipher, width: 192, help: "加密方式")
             }
           }
         }
         Hairline()
         row("大陆版权内容") {
-          Menu {
-            Picker("区域解锁", selection: $model.region) { ForEach(RegionRoute.allCases) { Text($0.title).tag($0) } }
-              .pickerStyle(.inline).labelsHidden()
-          } label: { MenuLabel(title: model.region.title) }
-            .appMenuStyle().accessibilityLabel("大陆版权内容")
+          SettingsMenuPicker(
+            options: RegionRoute.allCases.map { (value: $0, title: $0.title) },
+            selection: $model.region, help: "大陆版权内容")
           Spacer(minLength: 0)
         }
         row("视频加速") {
@@ -182,16 +185,20 @@ struct ProxySettingsCard: View {
         Button(model.kind == .none ? "应用" : "应用并测试") { model.applyAndTest() }
           .buttonStyle(AppButtonStyle(role: .primary, size: .small)).disabled(model.busy || model.validation != nil)
         if model.busy { ProgressView().controlSize(.small) }
-        if let message = model.validation { InlineErrorText(message: message) }
-        else if model.kind != .none {
+        if model.validation == nil, model.kind != .none {
           Text("会先应用新设置再测试；测试不通过会自动恢复原设置。").font(Theme.Font.caption).foregroundStyle(Theme.tertiaryText(scheme))
         }
       }
+      if let message = model.validation {
+        SettingsStatusLine(message: message, tone: .danger)
+      }
       if let notice = model.notice {
-        Text(notice).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
+        SettingsStatusLine(message: notice, tone: .neutral)
       }
       if let proxied = model.proxied { results(proxied) }
-      if let failure = model.failure { InlineErrorText(message: failure) }
+      if let failure = model.failure {
+        SettingsStatusLine(message: failure, tone: .danger)
+      }
     }.padding(.top, 4)
   }
 

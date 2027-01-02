@@ -183,7 +183,7 @@ struct PlayerBarCustomizer: View {
       return keys
     }()
     ForEach(Array(keys.enumerated()), id: \.element) { index, key in
-      SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(key), card: true)
+      SettingRow(settings: settings, descriptor: MacSettingsCatalog.descriptor(key))
       if index < keys.count - 1 { Hairline().padding(.leading, 14) }
     }
   }

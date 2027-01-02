@@ -51,16 +51,13 @@ struct DanmakuShieldEditor: View {
     }
 
     settingsRow("智能屏蔽", "等级越高，隐藏的低质量弹幕越多；直播弹幕不受影响。") {
-      Picker("", selection: levelBinding) {
-        Text("关闭").tag(0)
-        ForEach(1...10, id: \.self) { Text("\($0) 级").tag($0) }
-      }.labelsHidden()
+      SettingsMenuPicker(options: levelOptions, selection: levelBinding, width: 108, help: "智能屏蔽等级")
     }
 
     if store.filter.source == .builtin {
       // This row needs the full width: a picker, a field and a button share one line.
       VStack(alignment: .leading, spacing: 6) {
-        SettingLabel(title: "添加规则", detail: error ?? kind.prompt)
+        SettingLabel(title: "添加规则", detail: kind.prompt, error: error)
         addRow
       }
       .padding(.horizontal, 14).frame(maxWidth: .infinity, alignment: .leading)
@@ -74,6 +71,7 @@ struct DanmakuShieldEditor: View {
       if let note = accountHint {
         settingsRow("账号列表未启用", note) {
           Button("导入到内置列表…") { importFromAccount() }
+            .buttonStyle(AppButtonStyle(size: .small))
         }
       }
     } else {
@@ -123,14 +121,15 @@ struct DanmakuShieldEditor: View {
         VStack(alignment: .leading, spacing: 6) {
           Text(listSummary).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
           addRow
-          if let error { InlineErrorText(message: error) }
+          if let error { SettingsStatusLine(message: error, tone: .danger) }
           ruleRows
           if let note = accountHint {
             HStack(spacing: 6) {
               Text(note).font(Theme.Font.caption2).foregroundStyle(Theme.tertiaryText(scheme))
                 .fixedSize(horizontal: false, vertical: true)
               Spacer(minLength: 0)
-              Button("导入") { importFromAccount() }.buttonStyle(.borderless).font(Theme.Font.caption)
+              Button("导入") { importFromAccount() }
+                .buttonStyle(AppButtonStyle(role: .plain, size: .small))
             }
           }
         }
@@ -158,6 +157,10 @@ struct DanmakuShieldEditor: View {
     Binding(get: { store.filter.level }, set: { store.apply(.level($0)) })
   }
 
+  private var levelOptions: [(value: Int, title: String)] {
+    [(value: 0, title: "关闭")] + (1...10).map { (value: $0, title: "\($0) 级") }
+  }
+
   private var listSummary: String {
     let filter = store.filter
     let keywords = filter.count(of: .keyword), patterns = filter.count(of: .pattern)
@@ -168,14 +171,14 @@ struct DanmakuShieldEditor: View {
 
   private var addRow: some View {
     HStack(spacing: 6) {
-      Picker("", selection: $kind) {
-        ForEach(DanmakuShieldRuleKind.allCases, id: \.self) { Text($0.title).tag($0) }
-      }.labelsHidden().frame(width: compact ? 74 : 86)
+      SettingsMenuPicker(
+        options: DanmakuShieldRuleKind.allCases.map { (value: $0, title: $0.title) },
+        selection: $kind, width: compact ? 84 : 92, help: "规则类型")
       TextField(kind.prompt, text: $draft, prompt: Text(kind.prompt)).labelsHidden()
         .textFieldStyle(AppTextFieldStyle(height: Theme.compactControlHeight))
         .frame(minWidth: compact ? 80 : 120)
         .onSubmit(addRule)
-      Button("添加", action: addRule).buttonStyle(.bordered).controlSize(.small)
+      Button("添加", action: addRule).buttonStyle(AppButtonStyle(size: .small))
         .fixedSize()
         .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
     }
@@ -204,21 +207,22 @@ struct DanmakuShieldEditor: View {
         HStack(spacing: 8) {
           if accountShield.syncing { ProgressView().controlSize(.small) }
           else {
-            Button("同步") { accountShield.sync() }.buttonStyle(.bordered).controlSize(.small)
+            Button("同步") { accountShield.sync() }
+              .buttonStyle(AppButtonStyle(size: .small))
               .help("从哔哩哔哩账号重新读取屏蔽词")
           }
           Spacer(minLength: 0)
-          Button("导入到内置列表…") { importFromAccount() }.buttonStyle(.bordered).controlSize(.small)
+          Button("导入到内置列表…") { importFromAccount() }
+            .buttonStyle(AppButtonStyle(size: .small))
             .disabled(accountShield.shield == nil)
         }
         Text(accountSummary).font(Theme.Font.caption2).foregroundStyle(Theme.secondaryText(scheme))
           .fixedSize(horizontal: false, vertical: true)
         if let message = accountShield.message {
-          Text(message).font(Theme.Font.caption2).foregroundStyle(Theme.secondaryText(scheme))
+          SettingsStatusLine(message: message, tone: SettingsStatusLine.tone(for: message))
         }
         if let importNote {
-          Text(importNote).font(Theme.Font.caption2).foregroundStyle(Theme.secondaryText(scheme))
-            .fixedSize(horizontal: false, vertical: true)
+          SettingsStatusLine(message: importNote, tone: SettingsStatusLine.tone(for: importNote))
         }
         if let shield = accountShield.shield {
           AccountShieldList(shield: shield, expanded: $showsAccountList, compact: compact)

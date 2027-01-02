@@ -16,29 +16,25 @@ struct RecommendationFilterSettingsView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
-      Text("推荐过滤").font(Theme.Font.section).padding(.leading, 10)
+      Text("推荐过滤").font(Theme.Font.section).foregroundStyle(Theme.text(scheme)).padding(.leading, 10)
       SettingsSectionCard(title: "新增规则", footer: "规则影响首页推荐与热门、分区推荐、视频页相关推荐和精选播放；收藏、稍后再看、历史记录、搜索、排行榜及按最新/热度等指标排序的分区列表不受影响。") {
         VStack(spacing: 0) {
-          SettingsCardRow(title: "规则类型", controlWidth: 220) {
-            Picker("规则类型", selection: $kind) {
-              ForEach(RecommendationRuleKind.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.labelsHidden()
+          SettingsCardRow(title: "规则类型", controlWidth: SettingsForm.choiceWidth) {
+            SettingsMenuPicker(
+              options: RecommendationRuleKind.allCases.map { (value: $0, title: $0.title) },
+              selection: $kind, help: "规则类型")
           }
           partitionEditor
           authorEditor
           if let validationError {
             Hairline().padding(.leading, 14)
-            Text(validationError).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-              .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsStatusLine(message: validationError, tone: .danger)
               .padding(.horizontal, 14).padding(.vertical, 10)
           }
           Hairline().padding(.leading, 14)
           VStack(alignment: .leading, spacing: 8) {
             if let message {
-              Text(message).font(Theme.Font.caption).foregroundStyle(
-                message.hasPrefix("没能") || message.hasPrefix("规则") || message.hasPrefix("请")
-                  ? Theme.danger(scheme) : Theme.secondaryText(scheme))
-                .fixedSize(horizontal: false, vertical: true)
+              SettingsStatusLine(message: message, tone: SettingsStatusLine.tone(for: message))
             }
             HStack {
               Spacer(minLength: 0)
@@ -50,10 +46,13 @@ struct RecommendationFilterSettingsView: View {
           .padding(.horizontal, 14).padding(.vertical, 10)
           if let error = directory.error, directory.partitions.isEmpty {
             Hairline().padding(.leading, 14)
-            HStack(spacing: 10) {
-              Text("没能加载分区：\(error)").font(Theme.Font.caption).foregroundStyle(Theme.danger(scheme))
-              Spacer(minLength: 0)
-              Button("重试") { directory.load(service: model.service) }
+            VStack(alignment: .leading, spacing: 8) {
+              SettingsStatusLine(message: "没能加载分区：\(error)", tone: .danger)
+              HStack {
+                Spacer(minLength: 0)
+                Button("重试") { directory.load(service: model.service) }
+                  .buttonStyle(AppButtonStyle(size: .small))
+              }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
           }
@@ -115,9 +114,7 @@ struct RecommendationFilterSettingsView: View {
           }
           if let videoFeedbackMessage {
             if !store.filter.hiddenVideos.isEmpty { Hairline().padding(.leading, 14) }
-            Text(videoFeedbackMessage).font(Theme.Font.caption).foregroundStyle(
-              videoFeedbackMessage.hasPrefix("没能") ? Theme.danger(scheme) : Theme.secondaryText(scheme))
-              .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsStatusLine(message: videoFeedbackMessage, tone: SettingsStatusLine.tone(for: videoFeedbackMessage))
               .padding(.horizontal, 14).padding(.vertical, 10)
           }
         }
@@ -133,30 +130,21 @@ struct RecommendationFilterSettingsView: View {
   @ViewBuilder private var partitionEditor: some View {
     if kind == .primaryPartition || kind == .subpartition {
       Hairline().padding(.leading, 14)
-      SettingsCardRow(title: "一级分区", controlWidth: 220) {
-        Picker("一级分区", selection: $parentID) {
-          Text("请选择一级分区").tag(Int?.none)
-          ForEach(directory.partitions, id: \.id) { partition in
-            Text(partition.title).tag(Optional(partition.id))
-          }
-        }.labelsHidden()
+      SettingsCardRow(title: "一级分区", controlWidth: SettingsForm.choiceWidth) {
+        SettingsMenuPicker(options: parentOptions, selection: $parentID, help: "一级分区")
       }
       if kind == .subpartition {
         Hairline().padding(.leading, 14)
-        SettingsCardRow(title: "二级分区", controlWidth: 220) {
-          Picker("二级分区", selection: $childID) {
-            Text("请选择二级分区").tag(Int?.none)
-            ForEach(parent?.children ?? [], id: \.id) { child in
-              Text(child.title).tag(Optional(child.id))
-            }
-          }.labelsHidden().disabled(parentID == nil)
+        SettingsCardRow(title: "二级分区", controlWidth: SettingsForm.choiceWidth) {
+          SettingsMenuPicker(options: childOptions, selection: $childID, help: "二级分区")
+            .disabled(parentID == nil)
         }
       }
       if directory.isLoading && directory.partitions.isEmpty {
         Hairline().padding(.leading, 14)
         HStack(spacing: 8) {
           ProgressView().controlSize(.small)
-          Text("正在加载分区…").font(Theme.Font.caption).foregroundStyle(.secondary)
+          Text("正在加载分区…").font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
           Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -167,21 +155,36 @@ struct RecommendationFilterSettingsView: View {
   @ViewBuilder private var authorEditor: some View {
     if kind == .author {
       Hairline().padding(.leading, 14)
-      SettingsCardRow(title: "UP 主 UID", controlWidth: 220) {
-        TextField("UP 主 UID", text: $authorID, prompt: Text("例如 208259")).labelsHidden()
-          .textFieldStyle(.roundedBorder).frame(width: 220)
+      SettingsCardRow(title: "UP 主 UID", controlWidth: SettingsForm.choiceWidth) {
+        TextField("UP 主 UID", text: $authorID, prompt: Text("例如 208259"))
+          .labelsHidden()
+          .textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight))
+          .monospacedDigit()
+          .frame(width: SettingsForm.choiceWidth)
           .onSubmit(addRule)
       }
       Hairline().padding(.leading, 14)
-      SettingsCardRow(title: "显示名称（可选）", controlWidth: 220) {
-        TextField("显示名称（可选）", text: $authorName, prompt: Text("留空显示为 UID")).labelsHidden()
-          .textFieldStyle(.roundedBorder).frame(width: 220)
+      SettingsCardRow(title: "显示名称（可选）", controlWidth: SettingsForm.choiceWidth) {
+        TextField("显示名称（可选）", text: $authorName, prompt: Text("留空显示为 UID"))
+          .labelsHidden()
+          .textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight))
+          .frame(width: SettingsForm.choiceWidth)
           .onSubmit(addRule)
       }
     }
   }
 
   private var parent: VideoPartition? { directory.partitions.first { $0.id == parentID } }
+
+  private var parentOptions: [(value: Int?, title: String)] {
+    [(value: nil, title: "请选择一级分区")]
+      + directory.partitions.map { (value: Optional($0.id), title: $0.title) }
+  }
+
+  private var childOptions: [(value: Int?, title: String)] {
+    [(value: nil, title: "请选择二级分区")]
+      + (parent?.children ?? []).map { (value: Optional($0.id), title: $0.title) }
+  }
 
   private var validationError: String? {
     switch kind {

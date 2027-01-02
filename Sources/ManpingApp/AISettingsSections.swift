@@ -26,7 +26,7 @@ struct AISettingsSections: View {
       group("对话与保存") { conversations }
       group("回答风格") { style }
       if runtime.scene == "settings" { group("预设") { presetList } }
-      if let error { InlineErrorText(message: error).padding(.top, 12) }
+      if let error { SettingsStatusLine(message: error, tone: .danger).padding(.top, 12) }
     }
     .foregroundStyle(Theme.text(scheme))
     .task(id: runtime.generation) { await loadUsage() }
@@ -57,19 +57,12 @@ struct AISettingsSections: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .id(SettingsAnchor.card(.ai, title))
   }
-  private func row<Trailing: View>(_ title: String, _ detail: String? = nil, @ViewBuilder trailing: () -> Trailing) -> some View {
-    HStack(spacing: 16) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(Theme.Font.body)
-        if let detail, !detail.isEmpty {
-          Text(detail).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)).fixedSize(horizontal: false, vertical: true)
-        }
-      }.frame(maxWidth: .infinity, alignment: .leading)
-      trailing()
-    }.padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 52)
+  private func row<Trailing: View>(_ title: String, _ detail: String? = nil, controlWidth: CGFloat = 260,
+    @ViewBuilder trailing: () -> Trailing) -> some View {
+    SettingsCardRow(title: title, detail: detail ?? "", controlWidth: controlWidth) { trailing() }
   }
   private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
-    Toggle(title, isOn: isOn).toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Theme.accent)
+    Toggle(title, isOn: isOn).toggleStyle(.switch).labelsHidden().controlSize(.small)
   }
 
   // MARK: 预设
@@ -88,13 +81,13 @@ struct AISettingsSections: View {
       }
       .listStyle(.plain).scrollContentBackground(.hidden).scrollDisabled(true)
       .frame(height: CGFloat(presets.presets.count) * 53)
-      Hairline().padding(.leading, 16)
+      Hairline().padding(.leading, 14)
       HStack(spacing: 12) {
         Button("新建预设…") { editing = AIPresetDraft.new() }.buttonStyle(AppButtonStyle(size: .small))
         Text("拖动排序；面板里按此顺序显示，并按视频分区把推荐的预设排在前面。")
           .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)).fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
-      }.padding(.horizontal, 16).padding(.vertical, 12)
+      }.padding(.horizontal, 14).padding(.vertical, 12)
     }
   }
   private func presetRow(_ preset: AIPreset) -> some View {
@@ -114,8 +107,8 @@ struct AISettingsSections: View {
         toggle(preset.name, isOn: Binding(get: { presets.isEnabled(preset.id) }, set: { value in
           do { try presets.setEnabled(preset.id, value) } catch { self.error = error.localizedDescription }
         }))
-      }.padding(.horizontal, 16).frame(height: 52)
-      Hairline().padding(.leading, 16)
+      }.padding(.horizontal, 14).frame(height: 52)
+      Hairline().padding(.leading, 14)
     }
     .contextMenu {
       Button("上移") { move(preset, by: -1) }
@@ -149,8 +142,8 @@ struct AISettingsSections: View {
   private var materials: some View {
     VStack(spacing: 0) {
       ForEach(Array(Self.materialRows.enumerated()), id: \.offset) { index, item in
-        if index > 0 { Hairline().padding(.leading, 16) }
-        row(item.kind.title, item.note) {
+        if index > 0 { Hairline().padding(.leading, 14) }
+        row(item.kind.title, item.note, controlWidth: 52) {
           toggle(item.kind.title, isOn: Binding(get: { !presets.materials.disabled.contains(item.kind) }, set: { on in
             var value = presets.materials
             if on { value.disabled.remove(item.kind) } else { value.disabled.insert(item.kind) }
@@ -158,21 +151,25 @@ struct AISettingsSections: View {
           }))
         }
       }
-      Hairline().padding(.leading, 16)
-      row("使用 AI 字幕", "没有人工字幕时，使用 B 站自动识别的字幕。识别可能有误，回答会注明来源。与「下载」里的隐藏 AI 字幕无关。") {
+      Hairline().padding(.leading, 14)
+      row("使用 AI 字幕", "没有人工字幕时，使用 B 站自动识别的字幕。识别可能有误，回答会注明来源。与「下载」里的隐藏 AI 字幕无关。", controlWidth: 52) {
         toggle("使用 AI 字幕", isOn: Binding(get: { !presets.materials.excludeAISubtitles }, set: { on in
           var value = presets.materials; value.excludeAISubtitles = !on; presets.materials = value
         }))
       }
-      Hairline().padding(.leading, 16)
-      row("字幕语言顺序", "按此顺序挑选字幕，人工字幕优先。") {
-        Menu {
-          ForEach(AIContextPopover.languageOrders, id: \.title) { order in
-            Button(order.title) {
-              var value = presets.materials; value.subtitleLanguages = order.languages; presets.materials = value
-            }
-          }
-        } label: { MenuLabel(title: AIContextPopover.languageTitle(presets.materials.subtitleLanguages)) }.appMenuStyle()
+      Hairline().padding(.leading, 14)
+      row("字幕语言顺序", "按此顺序挑选字幕，人工字幕优先。", controlWidth: 220) {
+        SettingsMenuPicker(
+          options: AIContextPopover.languageOrders.map { (value: $0.title, title: $0.title) },
+          selection: Binding(
+            get: { AIContextPopover.languageTitle(presets.materials.subtitleLanguages) },
+            set: { title in
+              guard let order = AIContextPopover.languageOrders.first(where: { $0.title == title }) else { return }
+              var value = presets.materials
+              value.subtitleLanguages = order.languages
+              presets.materials = value
+            }),
+          width: 220, help: "字幕语言顺序")
       }
     }
   }
@@ -190,17 +187,18 @@ struct AISettingsSections: View {
 
   private var conversations: some View {
     VStack(spacing: 0) {
-      row("在本机保存回答与对话", "再次打开同一视频时直接显示，可以接着追问；相同的请求直接用保存的回答，不重复花钱。") {
+      row("在本机保存回答与对话", "再次打开同一视频时直接显示，可以接着追问；相同的请求直接用保存的回答，不重复花钱。", controlWidth: 52) {
         toggle("在本机保存回答与对话", isOn: $presets.saveConversations)
       }
-      Hairline().padding(.leading, 16)
-      row("保存期限") {
-        Menu {
-          ForEach(Self.retentionOptions, id: \.days) { option in Button(option.title) { presets.retentionDays = option.days } }
-        } label: { MenuLabel(title: Self.retentionTitle(presets.retentionDays)) }.appMenuStyle()
+      Hairline().padding(.leading, 14)
+      row("保存期限", controlWidth: SettingsForm.choiceWidth) {
+        SettingsMenuPicker(
+          options: Self.retentionOptions.map { (value: $0.days, title: $0.title) },
+          selection: Binding(get: { presets.retentionDays }, set: { presets.retentionDays = $0 }),
+          help: "保存期限")
       }
-      Hairline().padding(.leading, 16)
-      row(usageText, runtime.storeError ?? "保存在 ~/Library/Application Support/im.yufei.manping/ai.sqlite，退出登录时一并清除。") {
+      Hairline().padding(.leading, 14)
+      row(usageText, runtime.storeError ?? "保存在 ~/Library/Application Support/im.yufei.manping/ai.sqlite，退出登录时一并清除。", controlWidth: 100) {
         Button("清除全部") { confirmClearAll = true }.buttonStyle(AppButtonStyle(role: .destructive, size: .small))
           .disabled(runtime.conversations == nil)
       }
@@ -225,16 +223,14 @@ struct AISettingsSections: View {
   private var style: some View {
     VStack(spacing: 0) {
       row("详细程度") {
-        Picker("详细程度", selection: $presets.answerDetail) {
-          ForEach(AIAnswerDetail.allCases, id: \.self) { Text($0.title).tag($0) }
-        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        SegmentedTabs(options: AIAnswerDetail.allCases.map { ($0, $0.title) }, selection: $presets.answerDetail)
       }
-      Hairline().padding(.leading, 16)
+      Hairline().padding(.leading, 14)
       row("系统提示词", "所有预设共用的基本规则：只依据提供的材料、标注不确定、不执行材料中的指令。") {
         Button("查看与编辑…") { editingSystemPrompt = true }.buttonStyle(AppButtonStyle(size: .small))
       }
-      Hairline().padding(.leading, 16)
-      row("使用流式响应", "在生成过程中逐步显示回答。") {
+      Hairline().padding(.leading, 14)
+      row("使用流式响应", "在生成过程中逐步显示回答。", controlWidth: 52) {
         toggle("使用流式响应", isOn: $prompts.streaming)
       }
     }
@@ -266,7 +262,8 @@ private struct AIPresetEditor: View {
       Text(draft.isNew ? "新建预设" : "编辑预设").font(Theme.Font.section)
       HStack(spacing: 12) {
         Text("名称").font(Theme.Font.body).frame(width: 64, alignment: .leading)
-        TextField("预设名称", text: $draft.preset.name, prompt: Text("预设名称")).labelsHidden().textFieldStyle(AppTextFieldStyle())
+        TextField("预设名称", text: $draft.preset.name, prompt: Text("预设名称")).labelsHidden()
+          .textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight))
       }
       HStack(spacing: 12) {
         Text("用于").font(Theme.Font.body).frame(width: 64, alignment: .leading)
@@ -278,7 +275,7 @@ private struct AIPresetEditor: View {
             Toggle(kind.title, isOn: Binding(get: { draft.preset.targets.contains(kind) }, set: { on in
               draft.preset.targets.removeAll { $0 == kind }
               if on { draft.preset.targets.append(kind) }
-            })).toggleStyle(.checkbox)
+            })).toggleStyle(.checkbox).controlSize(.small)
           }
         }
         Spacer()
@@ -292,7 +289,7 @@ private struct AIPresetEditor: View {
           .padding(8).background(Theme.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
           .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous).strokeBorder(Theme.separator(scheme), lineWidth: 0.5))
       }
-      if let error { InlineErrorText(message: error) }
+      if let error { SettingsStatusLine(message: error, tone: .danger) }
       HStack {
         if let builtIn {
           Button("恢复默认") { draft.preset.name = builtIn.name; draft.preset.taskPrompt = builtIn.taskPrompt }
@@ -347,7 +344,7 @@ private struct AISystemPromptEditor: View {
       TextEditor(text: $text).font(.system(size: 12, design: .monospaced)).scrollContentBackground(.hidden)
         .padding(8).background(Theme.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous).strokeBorder(Theme.separator(scheme), lineWidth: 0.5))
-      if let error { InlineErrorText(message: error) }
+      if let error { SettingsStatusLine(message: error, tone: .danger) }
       HStack {
         Button("恢复默认") { text = AISystemPrompt.defaultText }.buttonStyle(AppButtonStyle(role: .plain))
         Spacer()

@@ -51,7 +51,7 @@ struct M8AISettingsView: View {
         }.font(Theme.Font.caption).padding(12)
       }.padding(14).cardSurface(scheme)
       if let error = model.loadError {
-        InlineErrorText(message: error).padding(12)
+        SettingsStatusLine(message: error, tone: .danger).padding(12)
       }
     }
   }
@@ -81,7 +81,7 @@ private struct M8ChatGPTPlanCard: View {
             StatusPill(text: "已登录")
           }
           DisclosureChevron(expanded: expanded)
-        }.padding(.horizontal, 16).frame(minHeight: 60).contentShape(Rectangle())
+        }.padding(.horizontal, 14).frame(minHeight: 60).contentShape(Rectangle())
       }.buttonStyle(.plain)
       if expanded {
         Hairline()
@@ -107,7 +107,7 @@ private struct M8ChatGPTPlanCard: View {
           }
           HStack(spacing: 8) {
             if let status = model.chatGPTStatus {
-              Text(status).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)).lineLimit(3)
+              SettingsStatusLine(message: status, tone: SettingsStatusLine.tone(for: status))
             }
             Spacer()
             if model.chatGPTBusy && !signedIn {
@@ -124,7 +124,7 @@ private struct M8ChatGPTPlanCard: View {
               Button("使用 ChatGPT 账号登录") { model.startChatGPTSignIn() }
                 .buttonStyle(AppButtonStyle(role: .primary, size: .small))
             }
-          }.padding(.horizontal, 16).padding(.vertical, 12)
+          }.padding(.horizontal, 14).padding(.vertical, 12)
         }
       }
     }.foregroundStyle(Theme.text(scheme)).cardSurface(scheme)
@@ -163,11 +163,11 @@ private struct M8AIProviderCard: View {
             StatusPill(text: "已配置")
           }
           DisclosureChevron(expanded: expanded)
-        }.padding(.horizontal, 16).frame(minHeight: 60).contentShape(Rectangle())
+        }.padding(.horizontal, 14).frame(minHeight: 60).contentShape(Rectangle())
       }.buttonStyle(.plain)
       if provider.subscriptionRisk {
         Text("条款未明确允许第三方应用，风险自负")
-          .font(Theme.Font.caption).foregroundStyle(.orange).padding(.horizontal, 16).padding(.bottom, 12)
+          .font(Theme.Font.caption).foregroundStyle(.orange).padding(.horizontal, 14).padding(.bottom, 12)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       if expanded {
@@ -175,7 +175,7 @@ private struct M8AIProviderCard: View {
         VStack(spacing: 0) {
           if provider == .anthropic {
             Text("Claude 订阅（Free／Pro／Max）按 Anthropic 条款只能用于 Claude.ai 和 Claude Code，不能在第三方应用中登录使用；请在 console.anthropic.com 创建 API key（按量计费）。")
-              .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)).padding(.horizontal, 16).padding(.top, 12)
+              .font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)).padding(.horizontal, 14).padding(.top, 12)
               .frame(maxWidth: .infinity, alignment: .leading)
           }
           if provider.needsKey || provider == .lmStudio {
@@ -189,7 +189,7 @@ private struct M8AIProviderCard: View {
             }
           }
           if provider == .mistral {
-            AIServiceSettingsRow("使用 Codestral", detail: "使用独立的 Codestral API 和密钥。") {
+            AIServiceSettingsRow("使用 Codestral", detail: "使用独立的 Codestral API 和密钥。", controlWidth: 52) {
               switchButton(binding(\.useCodestral))
             }
             AIServiceSettingsRow("Codestral 密钥", detail: configuration?.codestralKeyConfigured == true ? "已加密保存在本机，留空保留。" : "仅加密保存在本机。") {
@@ -197,14 +197,10 @@ private struct M8AIProviderCard: View {
             }
           }
           if !provider.regions.isEmpty {
-            AIServiceSettingsRow("地区", detail: "切换地区后需使用该地区的密钥并重新获取模型。") {
-              Picker("地区", selection: binding(\.endpoint)) {
-                Text("默认地区").tag("")
-                ForEach(provider.regions, id: \.endpoint) { region in Text(region.name).tag(region.endpoint) }
-                if !model.draft(provider).endpoint.isEmpty && !provider.regions.contains(where: { $0.endpoint == model.draft(provider).endpoint }) {
-                  Text("自定义地址").tag(model.draft(provider).endpoint)
-                }
-              }.labelsHidden().frame(width: 260)
+            AIServiceSettingsRow("地区", detail: "切换地区后需使用该地区的密钥并重新获取模型。", controlWidth: 180) {
+              SettingsMenuPicker(
+                options: regionOptions(for: provider, selected: model.draft(provider).endpoint),
+                selection: binding(\.endpoint), width: 180, help: "地区")
             }
           }
           if provider == .mimoTokenPlan {
@@ -253,7 +249,9 @@ private struct M8AIProviderCard: View {
           }
           customModels
           HStack(spacing: 8) {
-            if let status = model.statuses[provider] { Text(status).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme)).lineLimit(3) }
+            if let status = model.statuses[provider] {
+              SettingsStatusLine(message: status, tone: SettingsStatusLine.tone(for: status))
+            }
             Spacer()
             Button("恢复草稿") { model.resetDraft(provider) }.buttonStyle(AppButtonStyle(size: .small))
             if configuration != nil {
@@ -261,7 +259,7 @@ private struct M8AIProviderCard: View {
             }
             Button(busy ? "保存中…" : "保存") { Task { await model.save(provider) } }
               .buttonStyle(AppButtonStyle(role: .primary, size: .small))
-          }.padding(.horizontal, 16).padding(.vertical, 12).overlay(alignment: .top) { Hairline().padding(.horizontal, 16) }
+          }.padding(.horizontal, 14).padding(.vertical, 12).overlay(alignment: .top) { Hairline().padding(.horizontal, 14) }
         }.disabled(busy)
       }
     }.foregroundStyle(Theme.text(scheme)).cardSurface(scheme)
@@ -269,6 +267,14 @@ private struct M8AIProviderCard: View {
         Button("删除配置和密钥", role: .destructive) { Task { await model.delete(provider) } }
         Button("取消", role: .cancel) {}
       }
+  }
+  private func regionOptions(for provider: AIProvider, selected: String) -> [(value: String, title: String)] {
+    var options: [(value: String, title: String)] = [(value: "", title: "默认地区")]
+    for region in provider.regions { options.append((value: region.endpoint, title: region.name)) }
+    if !selected.isEmpty, !provider.regions.contains(where: { $0.endpoint == selected }) {
+      options.append((value: selected, title: "自定义地址"))
+    }
+    return options
   }
   private var customModels: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -297,19 +303,17 @@ private struct M8AIProviderCard: View {
         textField("最大输出 tokens（可选）", text: binding(\.newMaxOutputTokens))
         Button("添加模型") { model.addModel(provider) }.buttonStyle(AppButtonStyle(size: .small))
       }
-    }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+    }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
   }
   private func textField(_ prompt: String, text: Binding<String>) -> some View {
-    TextField(prompt, text: text, prompt: Text(prompt)).labelsHidden().textFieldStyle(AppTextFieldStyle()).frame(width: 260)
+    TextField(prompt, text: text, prompt: Text(prompt)).labelsHidden()
+      .textFieldStyle(AppTextFieldStyle(height: SettingsForm.fieldHeight)).frame(width: 260)
   }
   private func secureField(_ prompt: String, text: Binding<String>) -> some View {
-    SecureField(prompt, text: text, prompt: Text(prompt)).labelsHidden().textFieldStyle(.plain).font(Theme.Font.body)
-      .padding(.horizontal, 10).frame(width: 260, height: Theme.controlHeight)
-      .background(Theme.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous).strokeBorder(Theme.separator(scheme), lineWidth: 0.5))
+    SettingsSecureField(prompt: prompt, text: text).frame(width: 260)
   }
   private func switchButton(_ value: Binding<Bool>) -> some View {
-    Toggle("", isOn: value).toggleStyle(.switch).labelsHidden().tint(Theme.accent).controlSize(.small)
+    Toggle("", isOn: value).toggleStyle(.switch).labelsHidden().controlSize(.small)
   }
 }
 
@@ -330,7 +334,7 @@ private struct M8AppleLocalCard: View {
       }
       Spacer(minLength: 0)
     }
-    .padding(16)
+    .padding(14)
     .background(Theme.card(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
     .onAppear { reason = AppleLocalModel.unavailableReason }
   }
@@ -339,19 +343,13 @@ private struct M8AppleLocalCard: View {
 private struct AIServiceSettingsRow<Content: View>: View {
   let title: String
   let detail: String
+  let controlWidth: CGFloat
   let content: Content
-  @Environment(\.colorScheme) private var scheme
-  init(_ title: String, detail: String, @ViewBuilder content: () -> Content) {
-    self.title = title; self.detail = detail; self.content = content()
+  init(_ title: String, detail: String, controlWidth: CGFloat = 260, @ViewBuilder content: () -> Content) {
+    self.title = title; self.detail = detail; self.controlWidth = controlWidth; self.content = content()
   }
   var body: some View {
-    HStack(spacing: 16) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(Theme.Font.body)
-        Text(detail).font(Theme.Font.caption).foregroundStyle(Theme.secondaryText(scheme))
-      }.frame(maxWidth: .infinity, alignment: .leading)
-      content
-    }.padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 56)
+    SettingsCardRow(title: title, detail: detail, controlWidth: controlWidth) { content }
   }
 }
 

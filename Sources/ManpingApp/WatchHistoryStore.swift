@@ -435,12 +435,12 @@ private enum HistoryError: LocalizedError {
 
   @discardableResult func testConnection() async -> String {
     guard enabled else {
-      let message = "请先开启「在封面上显示观看状态」，再填写服务器地址。"
+      let message = "请先开启「\(MacSettingsCatalog.descriptor(.historySync).title)」，再填写服务器地址。"
       testStatus = message
       return message
     }
     guard !addressInvalid else {
-      let message = "服务器地址格式不正确，请填写完整的 http 或 https 地址。"
+      let message = "服务器地址格式不正确，请输入以 http:// 或 https:// 开头的完整地址。"
       testStatus = message
       return message
     }

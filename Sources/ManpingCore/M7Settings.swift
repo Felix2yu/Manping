@@ -191,6 +191,29 @@ public enum MacOpenMode: String, CaseIterable, Sendable {
     }
   }
 }
+/// 「列表播完后」: 把原来两个互斥开关（`endWithPlaylist` 与 `autoNextRelated`）合并成一个选择，
+/// 写入时同时维护两个原始键，已有的偏好和备份不需要迁移。
+public enum MacPlaylistEndMode: String, CaseIterable, Sendable {
+  case stop, related
+  public var title: String {
+    switch self {
+    case .stop: "停止播放"
+    case .related: "继续播放相关推荐"
+    }
+  }
+  public init(_ settings: MacSettings) {
+    // `endWithPlaylist` 优先：开启时列表结束即停，旧的 `autoNextRelated` 不再生效。
+    if settings.bool(.endWithPlaylist) { self = .stop }
+    else { self = settings.bool(.autoNextRelated) ? .related : .stop }
+  }
+  /// The values this choice writes to the two underlying keys.
+  public var values: [(MacSettingKey, MacSettingValue)] {
+    switch self {
+    case .stop: [(.endWithPlaylist, .bool(true)), (.autoNextRelated, .bool(false))]
+    case .related: [(.endWithPlaylist, .bool(false)), (.autoNextRelated, .bool(true))]
+    }
+  }
+}
 public enum MacSettingsCatalog {
   private static func options(_ values: [(String, String)]) -> MacSettingControl {
     .choice(values.map { MacSettingChoice(.text($0.0), $0.1) })
@@ -202,6 +225,8 @@ public enum MacSettingsCatalog {
   ]
   /// Shown together as the single 「打开视频时」 choice (`MacOpenMode`) instead of two rows.
   public static let openModeKeys: Set<MacSettingKey> = [.integratedPlayer, .displayMode]
+  /// Shown together as the single 「列表播完后」 choice (`MacPlaylistEndMode`) instead of two rows.
+  public static let playlistEndKeys: Set<MacSettingKey> = [.endWithPlaylist, .autoNextRelated]
   public static let playerBarKeys: Set<MacSettingKey> = [
     .playerControlBarPosition, .playerControlBarIdleDelay, .playerControlBarChapters,
     .stepForward, .stepBackward, .playerArrowAction, .bottomProgress,
@@ -209,10 +234,10 @@ public enum MacSettingsCatalog {
   public static let descriptors: [MacSettingDescriptor] = [
     // 通用：启动和打开行为；另外两个入口（推荐过滤、iCloud 同步）由导航层挂在同一分类下。
     .init(.liveWebPlayer, .general, "行为", "在浏览器中打开直播间", "点按直播卡片时打开哔哩哔哩网页，而不是在满屏中播放。", .toggle, .bool(false)),
-    .init(.integratedPlayer, .general, "行为", "在主窗口中播放", "关闭后视频在独立窗口中播放。", .toggle, .bool(true)),
-    .init(.displayMode, .general, "行为", "播放显示模式", "打开视频时窗口的样子。", options([("default", "默认"), ("fullscreen", "全屏"), ("compact", "小窗")]), .text("default")),
+    .init(.integratedPlayer, .general, "行为", "在主窗口中播放", "关闭后视频在独立窗口中播放。", .toggle, .bool(true), hidden: true),
+    .init(.displayMode, .general, "行为", "播放显示模式", "打开视频时窗口的样子。", options([("default", "默认"), ("fullscreen", "全屏"), ("compact", "小窗")]), .text("default"), hidden: true),
     // 用户界面
-    .init(.theme, .interface, "外观", "外观", "", options([("跟随系统", "跟随系统"), ("浅色", "浅色"), ("深色", "深色")]), .text("跟随系统")),
+    .init(.theme, .interface, "外观", "主题", "选择浅色、深色，或跟随系统。", options([("跟随系统", "跟随系统"), ("浅色", "浅色"), ("深色", "深色")]), .text("跟随系统")),
     .init(.accentColor, .interface, "外观", "主题色", "按钮、选中态、强调元素和状态反馈都使用这个颜色。", .color, .text(AppAccentColor.defaultHex)),
     .init(.navPopular, .interface, "导航", "首页", "", .toggle, .bool(true)),
     .init(.navVideo, .interface, "导航", "分区", "", .toggle, .bool(true)),
@@ -228,8 +253,8 @@ public enum MacSettingsCatalog {
     .init(.playerControlBarPosition, .controls, "播放控制条", "样式", "三种位置都覆盖在画面上，不改变视频尺寸。", options([("floating", "浮动"), ("top", "顶部"), ("bottom", "底部")]), .text("floating")),
     .init(.playerControlBarIdleDelay, .controls, "播放控制条", "自动隐藏延迟", "鼠标停止移动且不在控制条上时，等待这么久后隐藏。", .number(0.5...10, step: 0.5), .number(2.5)),
     .init(.playerControlBarChapters, .controls, "播放控制条", "在进度条中显示章节", "章节列表和书签入口仍保留。", .toggle, .bool(true)),
-    .init(.stepForward, .controls, "播放控制条", "快进时长（秒）", "按右方向键时前进的秒数。", .number(1...600, step: 1), .number(30)),
-    .init(.stepBackward, .controls, "播放控制条", "快退时长（秒）", "按左方向键时后退的秒数。", .number(1...600, step: 1), .number(10)),
+    .init(.stepForward, .controls, "播放控制条", "快进时长", "按右方向键时前进的秒数。", .number(1...600, step: 1), .number(30)),
+    .init(.stepBackward, .controls, "播放控制条", "快退时长", "按左方向键时后退的秒数。", .number(1...600, step: 1), .number(10)),
     .init(.playerArrowAction, .controls, "播放控制条", "左右方向键功能", "Shift + 左右方向键仍用于调整倍速。", options([("seek", "快退 / 快进"), ("speed", "减速 / 加速")]), .text("seek")),
     .init(.bottomProgress, .controls, "播放控制条", "控件隐藏时显示细进度条", "播放控件隐藏后，画面底边保留一条进度。", .toggle, .bool(true)),
     // 播放
@@ -241,51 +266,51 @@ public enum MacSettingsCatalog {
     .init(.fullscreenSurround, .playback, "画面与全屏", "全屏时画面四周", "只影响全屏，窗口内仍显示氛围色。", options([("black", "纯黑"), ("ambient", "氛围色")]), .text("black")),
     .init(.temporarySpeed, .playback, "进度与倍速", "长按倍速", "在画面上按住时临时加速，松开后恢复原速。", .number(1.1...4, step: 0.1), .number(3)),
     .init(.globalSpeed, .playback, "进度与倍速", "记住倍速", "之后打开的视频都使用默认倍速。", .toggle, .bool(true)),
-    .init(.speed, .playback, "进度与倍速", "默认倍速", "开启「记住倍速」后生效。", .number(0.25...4, step: 0.25), .number(1)),
+    .init(.speed, .playback, "进度与倍速", "默认倍速", "开启「记住倍速」时，新打开的视频从这个倍速开始。", .number(0.25...4, step: 0.25), .number(1)),
     .init(.volume, .playback, "进度与倍速", "默认音量", "新打开的视频从这个音量开始。", .number(0...100, step: 5), .number(80)),
     .init(.autoNext, .playback, "连续播放", "播完后自动播放下一个", "关闭后停在结尾：不出现倒计时，也不会自动切换到列表、合集、相关或下一集。分P之间的连播由「分P投稿自动连播」单独控制。", .toggle, .bool(true)),
     .init(.autoNextPart, .playback, "连续播放", "分P投稿自动连播", "多分P投稿在P与P之间自动连播。关闭后停在每个P的结尾等手动选择，不跳过剩余P；最后一个P之后播什么由「播完后自动播放下一个」决定。", .toggle, .bool(true)),
     .init(.skipNextPrompt, .playback, "连续播放", "直接播放下一个", "不显示 8 秒倒计时提示。", .toggle, .bool(false)),
-    .init(.autoNextRelated, .playback, "连续播放", "列表播完后播放相关推荐", "当前列表结束后继续播放推荐视频。", .toggle, .bool(false)),
-    .init(.endWithPlaylist, .playback, "连续播放", "列表播完后停止", "不进入列表之外的推荐视频。", .toggle, .bool(true)),
+    .init(.autoNextRelated, .playback, "连续播放", "列表播完后播放相关推荐", "当前列表结束后继续播放推荐视频。", .toggle, .bool(false), hidden: true),
+    .init(.endWithPlaylist, .playback, "连续播放", "列表播完后停止", "不进入列表之外的推荐视频。", .toggle, .bool(true), hidden: true),
     .init(.autoSkipClips, .playback, "历史与续播", "自动跳过片头片尾", "标注了片头片尾的番剧直接跳过；关闭时显示「跳过」按钮。", .toggle, .bool(false)),
     .init(.autoLoadHistory, .playback, "历史与续播", "从上次看到的位置继续", "打开番剧和影视时从账号记录的进度开始播放。", .toggle, .bool(true)),
-    .init(.powerSavingMode, .playback, "省电", "省电模式", "只调整弹幕和画面处理，不影响解码、加载与缓冲。", options([(PowerSavingMode.auto.rawValue, "自动（用电池或机身发热时）"), (PowerSavingMode.always.rawValue, "始终"), (PowerSavingMode.off.rawValue, "关闭")]), .text(PowerSavingMode.auto.rawValue)),
+    .init(.powerSavingMode, .playback, "省电", "省电模式", "只调整弹幕和画面处理，不影响解码、加载与缓冲。「自动」在用电池或机身发热时启用。", options([(PowerSavingMode.auto.rawValue, "自动"), (PowerSavingMode.always.rawValue, "始终"), (PowerSavingMode.off.rawValue, "关闭")]), .text(PowerSavingMode.auto.rawValue)),
     .init(.powerSavingDanmaku60, .playback, "省电", "省电时弹幕最高 60 帧", "120 Hz 屏幕上肉眼差别很小，GPU 占用约减半。", .toggle, .bool(true)),
     .init(.powerSavingStrong, .playback, "省电", "低电量模式或严重发热时进一步省电", "同屏弹幕最多 40 行，播放舞台的背景改为纯色。", .toggle, .bool(true)),
     .init(.powerSavingLowerQuality, .playback, "省电", "省电时降低画面处理质量", "改用 mpv 的 fast 配置：缩放和去色带更简单，画面略软，GPU 占用更低。下一个视频起生效。", .toggle, .bool(false)),
     // 弹幕：外观与显示/屏蔽分开，屏蔽编辑器和显示区域各归其位。
-    .init(.danmakuFontSize, .danmaku, "外观", "字号", "", .number(12...48, step: 1), .number(24)),
+    .init(.danmakuFontSize, .danmaku, "外观", "弹幕字号", "所有弹幕文字的字号。", .number(12...48, step: 1), .number(24)),
     .init(.danmakuGlyphStyle, .danmaku, "外观", "描边样式", "自动在 60 Hz 及以下屏幕使用无模糊阴影的描边，减少运动拖影；高刷新率屏幕保留阴影。", options([(DanmakuGlyphStyle.automatic.rawValue, "自动（跟随屏幕）"), (DanmakuGlyphStyle.outline.rawValue, "描边"), (DanmakuGlyphStyle.shadow.rawValue, "描边与阴影")]), .text(DanmakuGlyphStyle.automatic.rawValue)),
     .init(.danmakuOpacity, .danmaku, "外观", "不透明度", "只改变文字，描边保持清晰。", .number(0.2...1, step: 0.05), .number(0.9)),
     .init(.danmakuSpeed, .danmaku, "外观", "速度", "数值越大，弹幕越快划过画面。", .number(0.5...2, step: 0.1), .number(1)),
     .init(.danmakuFrameRate, .danmaku, "外观", "弹幕帧率", "「60 帧」更省电。省电时的上限见 设置 › 播放 › 省电。", options([(DanmakuFrameRate.display, "跟随屏幕"), (DanmakuFrameRate.sixty, "60 帧")]), .text(DanmakuFrameRate.display)),
     .init(.danmakuEnabled, .danmaku, "显示与屏蔽", "打开视频时显示弹幕", "播放时随时可以用 ⇧⌘D 切换。", .toggle, .bool(true)),
     .init(.liveDanmakuAggregation, .danmaku, "显示与屏蔽", "合并重复弹幕", "把统计窗口内相同或相似的普通滚动弹幕合并为「干杯 ×11」；聊天栏仍保留原文。", .toggle, .bool(true)),
-    .init(.liveDanmakuAggregationWindow, .danmaku, "显示与屏蔽", "重复弹幕统计窗口", "0.5–60 秒；合并弹幕按媒体时间分段计数，窗口结束后重新计数，暂停时不会因等待而过期。", .number(0.5...60, step: 0.5), .number(1)),
-    .init(.liveDanmakuAggregationSimilarity, .danmaku, "显示与屏蔽", "相似弹幕合并阈值", "50%–100%；文本相似度达到该比例的普通滚动弹幕会合并为一条，100% 表示只合并完全相同的弹幕。", .number(0.5...1, step: 0.05), .number(0.8)),
+    .init(.liveDanmakuAggregationWindow, .danmaku, "显示与屏蔽", "重复弹幕统计窗口", "合并弹幕按媒体时间分段计数，窗口结束后重新计数；暂停时不会因等待而过期。", .number(0.5...60, step: 0.5), .number(1)),
+    .init(.liveDanmakuAggregationSimilarity, .danmaku, "显示与屏蔽", "相似弹幕合并阈值", "文本相似度达到该比例的普通滚动弹幕会合并为一条，100% 表示只合并完全相同的弹幕。", .number(0.5...1, step: 0.05), .number(0.8)),
     // 直播
     // 网络
     .init(.lowDataMode, .network, "流量", "低流量模式", "连接开启低数据模式的 Wi‑Fi（如热点）时自动启用；也可打开此项手动强制启用。封面按小图加载、视频最高 720P，并关闭多节点同时缓冲。", .toggle, .bool(false)),
     .init(.cdnAuto, .network, "节点优选", "自动选择最快的节点", "播放前测速候选节点并选用最快的一个，结果按网络记住。", .toggle, .bool(true)),
-    .init(.cdnRefresh, .network, "节点优选", "重新测速", "测速结果的有效期，切换网络时总会重新测速。", options([("frequent", "频繁（30 分钟）"), ("balanced", "平衡（90 分钟）"), ("economy", "较少（6 小时）")]), .text("balanced")),
+    .init(.cdnRefresh, .network, "节点优选", "测速结果有效期", "有效期内的节点顺序沿用上次测速；切换网络时总会重新测速。", options([("frequent", "频繁（30 分钟）"), ("balanced", "平衡（90 分钟）"), ("economy", "较少（6 小时）")]), .text("balanced")),
     .init(.cdnStallRecovery, .network, "节点优选", "卡顿时换节点", "缓冲不足或画面卡住时，自动换到其他测速通过的节点。", .toggle, .bool(true)),
     .init(.avoidP2P, .network, "节点优选", "不使用 P2P 节点", "只从普通节点加载视频。", .toggle, .bool(false)),
     .init(.cdnMultiSource, .network, "缓冲", "多节点同时缓冲", "把视频分成小段，从多个节点同时下载并互为备份。", .toggle, .bool(true)),
     .init(.smartCache, .network, "缓冲", "智能缓冲", "按码率和最近的卡顿自动调整预读时长与缓存大小。", .toggle, .bool(true)),
     .init(.adaptiveQuality, .network, "缓冲", "网络较差时降低画质", "多次卡顿且带宽低于当前码率时，自动降低一档画质。", .toggle, .bool(true)),
     // 下载与截图
-    .init(.downloadDirectory, .download, "下载", "下载位置", "使用内置的留影引擎下载视频、音频、弹幕和字幕。", .directory, .text("")),
-    .init(.downloadNamingTemplate, .download, "下载", "文件名模板", "默认按「【UP 主】投稿名」命名；可用占位符见输入框提示。", .text, .text(DownloadNaming.defaultTemplate)),
+    .init(.downloadDirectory, .download, "下载", "下载位置", "下载的视频、音频、弹幕和字幕保存在这里；留空使用默认位置。", .directory, .text("")),
+    .init(.downloadNamingTemplate, .download, "下载", "文件名模板", "默认按「【UP 主】投稿名」命名；悬停输入框可查看可用占位符。", .text, .text(DownloadNaming.defaultTemplate)),
     .init(.downloadDanmaku, .download, "下载", "同时下载弹幕", "随视频保存一份 XML 弹幕文件。", .toggle, .bool(false)),
     .init(.filterAISubtitle, .download, "下载", "隐藏 AI 字幕", "下载和选择字幕时不列出 AI 生成的字幕。", .toggle, .bool(true)),
-    .init(.openDownloadFolder, .download, "下载", "下载完成后在 Finder 中显示", "", .toggle, .bool(true)),
+    .init(.openDownloadFolder, .download, "下载", "下载完成后在访达中显示", "下载完成后自动打开所在文件夹。", .toggle, .bool(true)),
     .init(.externalBBDown, .download, "BBDown", "使用 BBDown 下载", "", .toggle, .bool(false), hidden: true),
     .init(.copyDownloadCommand, .download, "BBDown", "只拷贝下载命令", "", .toggle, .bool(false), hidden: true),
     .init(.bbdownPath, .download, "BBDown", "BBDown 位置", "", .executable, .text("BBDown"), hidden: true),
-    .init(.screenshotDirectory, .download, "截图", "截图位置", "", .directory, .text("")),
-    .init(.screenshotFormat, .download, "截图", "格式", "每次截取都生成新文件，不覆盖已有图片。", options([("png", "PNG"), ("jpg", "JPEG")]), .text("png")),
-    .init(.screenshotAction, .download, "截图", "截取后", "", options([("save", "仅保存"), ("open", "打开图片"), ("copy", "拷贝图片")]), .text("open")),
+    .init(.screenshotDirectory, .download, "截图", "截图位置", "截图保存在这里；留空使用默认位置。", .directory, .text("")),
+    .init(.screenshotFormat, .download, "截图", "格式", "PNG 无损，JPEG 体积更小；每次截取都生成新文件，不覆盖已有图片。", options([("png", "PNG"), ("jpg", "JPEG")]), .text("png")),
+    .init(.screenshotAction, .download, "截图", "截取后", "截取完成后执行的动作。", options([("save", "仅保存"), ("open", "打开图片"), ("copy", "拷贝图片")]), .text("open")),
     // 通知
     .init(.notifications, .notifications, "系统通知", "允许通知", "每 15 分钟检查一次；首次开启时系统会请求授权。", .toggle, .bool(false)),
     .init(.momentNotifications, .notifications, "系统通知", "关注的 UP 主发布新视频", "每次检查最多通知 3 条。", .toggle, .bool(false)),
@@ -294,7 +319,7 @@ public enum MacSettingsCatalog {
     .init(.dockBadge, .notifications, "呈现方式", "在 Dock 图标上显示未读数", "回复、@、赞和私信的未读总数，每 2 分钟更新。", .toggle, .bool(true)),
     // 隐私
     .init(.reportProgress, .privacy, "观看数据", "同步观看进度", "把播放进度写入哔哩哔哩历史记录，在其他设备上接着看。", .toggle, .bool(true)),
-    .init(.historySync, .privacy, "观看数据", "在封面上显示观看状态", "从自己的 bili-history 读取已看标记和进度，播放后把进度写回去。", .toggle, .bool(false)),
+    .init(.historySync, .privacy, "观看数据", "同步 bili-history 观看记录", "从自己的 bili-history 读取观看状态和进度并在封面上显示，播放后把进度写回去。", .toggle, .bool(false)),
     .init(.historyServer, .privacy, "观看数据", "服务器地址", "填写 bili-history 的根地址，例如 http://192.168.1.10:8899；留空则不连接。", .text, .text("")),
     .init(.spotlightIndex, .privacy, "本机能力", "聚焦搜索与接力", "看过的内容可在聚焦中搜到（仅本机，90 天后过期），正在看的页面可接力到同一 Apple 账户的其他设备；关闭或退出登录时清除。", .toggle, .bool(true)),
     .init(.liveText, .privacy, "本机能力", "暂停时识别画面文字", "暂停后可直接选中画面中的文字拷贝、查询或翻译，识别在本机完成。", .toggle, .bool(true)),
@@ -307,9 +332,9 @@ public enum MacSettingsCatalog {
     .init(.maxVolume, .advanced, "播放引擎 mpv", "最大音量", "超过 100 时会放大声音，可能失真。", .number(1...200, step: 5), .number(100)),
     .init(.customMpv, .advanced, "播放引擎 mpv", "外部 mpv", "选择 mpv 程序后由它播放，满屏通过 IPC 控制它；留空使用内置播放器。", .executable, .text("")),
     .init(.customLibMpv, .advanced, "播放引擎 mpv", "自定义 libmpv", "选择兼容的 libmpv.dylib，重新打开视频后生效；留空使用内置版本。", .executable, .text("")),
-    .init(.cacheMB, .advanced, "缓存", "前向缓存上限（MB）", "mpv demuxer-max-bytes，智能缓冲以此为下限。", .number(1...4096, step: 50), .number(300)),
-    .init(.backCacheMB, .advanced, "缓存", "后向缓存上限（MB）", "保留已播放的部分，往回拖动时不用重新下载。", .number(0...4096, step: 50), .number(0)),
-    .init(.cacheSeconds, .advanced, "缓存", "预读时长上限（秒）", "mpv demuxer-readahead-secs。", .number(1...3600, step: 30), .number(300)),
+    .init(.cacheMB, .advanced, "缓存", "前向缓存上限", "mpv demuxer-max-bytes，智能缓冲以此为下限。", .number(1...4096, step: 50), .number(300)),
+    .init(.backCacheMB, .advanced, "缓存", "后向缓存上限", "保留已播放的部分，往回拖动时不用重新下载。", .number(0...4096, step: 50), .number(0)),
+    .init(.cacheSeconds, .advanced, "缓存", "预读时长上限", "mpv demuxer-readahead-secs。", .number(1...3600, step: 30), .number(300)),
     .init(.diskCache, .advanced, "缓存", "使用磁盘缓存", "播放缓冲写入磁盘，减少内存占用。", .toggle, .bool(false)),
     .init(.diskCacheDirectory, .advanced, "缓存", "磁盘缓存位置", "与图片缓存、下载位置分开。", .directory, .text("")),
     .init(.logLevel, .advanced, "日志", "mpv 日志级别", "", options([("no", "关闭"), ("error", "错误"), ("warn", "警告"), ("info", "信息"), ("v", "详细")]), .text("warn")),

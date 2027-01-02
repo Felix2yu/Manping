@@ -298,6 +298,11 @@ final class M7SettingsTests: XCTestCase {
     XCTAssertTrue(MacSettingsCatalog.openModeKeys.allSatisfy {
       MacSettingsCatalog.descriptor($0).group == .general && MacSettingsCatalog.descriptor($0).section == "行为"
     })
+    XCTAssertTrue(MacSettingsCatalog.openModeKeys.allSatisfy { MacSettingsCatalog.descriptor($0).hidden })
+    XCTAssertTrue(MacSettingsCatalog.playlistEndKeys.allSatisfy {
+      MacSettingsCatalog.descriptor($0).group == .playback && MacSettingsCatalog.descriptor($0).section == "连续播放"
+    })
+    XCTAssertTrue(MacSettingsCatalog.playlistEndKeys.allSatisfy { MacSettingsCatalog.descriptor($0).hidden })
   }
 
   func testSidebarSubsectionsMatchCardsAndStandalonePages() {
@@ -330,6 +335,24 @@ final class M7SettingsTests: XCTestCase {
     XCTAssertTrue(settings.set(.integratedPlayer, .bool(false), capabilities: [.integratedPlayer]))
     XCTAssertTrue(settings.set(.displayMode, .text("compact"), capabilities: [.displayMode]))
     XCTAssertEqual(MacOpenMode(settings), .detached)
+  }
+  func testPlaylistEndModeReadsAndWritesTheTwoOriginalKeys() {
+    var settings = MacSettings()
+    XCTAssertEqual(MacPlaylistEndMode(settings), .stop)
+    for mode in MacPlaylistEndMode.allCases {
+      for (key, value) in mode.values {
+        XCTAssertTrue(settings.set(key, value, capabilities: MacSettingsCatalog.playlistEndKeys))
+      }
+      XCTAssertEqual(MacPlaylistEndMode(settings), mode)
+    }
+    // 旧的两个键都为 true 时播放逻辑按「停止」处理，这里也读成停止。
+    XCTAssertTrue(settings.set(.endWithPlaylist, .bool(true), capabilities: [.endWithPlaylist]))
+    XCTAssertTrue(settings.set(.autoNextRelated, .bool(true), capabilities: [.autoNextRelated]))
+    XCTAssertEqual(MacPlaylistEndMode(settings), .stop)
+    // 两个键都为 false 的旧配置按停止呈现，下一次选择会写成规范的两个值。
+    XCTAssertTrue(settings.set(.endWithPlaylist, .bool(false), capabilities: [.endWithPlaylist]))
+    XCTAssertTrue(settings.set(.autoNextRelated, .bool(false), capabilities: [.autoNextRelated]))
+    XCTAssertEqual(MacPlaylistEndMode(settings), .stop)
   }
   func testMacOptionsKeepTheirPathAndValueConstraints() {
     var settings = MacSettings()
